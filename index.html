@@ -173,6 +173,14 @@
   .fld textarea{resize:vertical}
   .formrow{display:flex;align-items:center;gap:12px;margin-bottom:12px}
 
+  /* Gráficas del historial */
+  .chart{display:flex;flex-direction:column;gap:7px}
+  .barrow{display:flex;align-items:center;gap:10px;font-size:12.5px}
+  .barrow .blab{flex:0 0 42px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+  .barrow .btrack{flex:1;height:14px;background:var(--card2);border-radius:8px;overflow:hidden}
+  .barrow .bfill{display:block;height:100%;border-radius:8px;min-width:3px;transition:width .3s}
+  .barrow .bval{flex:0 0 30px;text-align:left;color:var(--txt);font-weight:650;font-variant-numeric:tabular-nums}
+
   /* Toast de actualización */
   #toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translate(-50%,120%);
     background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:12px;
@@ -1090,6 +1098,16 @@ function renderHome(){
       <small>${act?((BOW_LABEL[act.bow]||'')+' · '+shotCount(act.id)+' tiro'+(shotCount(act.id)===1?'':'s')):'Crea o selecciona un arquero'}</small></div>
     <span class="chev">›</span>
   </div>
+  <div class="tiles" style="margin-top:10px">
+    <div class="tile" data-go="historial">
+      <div class="ti">${ICONS.target}</div>
+      <div><b>Historial</b><small>Sesiones, evolución e informes</small></div>
+    </div>
+    <div class="tile" data-go="arqueros">
+      <div class="ti">${ICONS.pull}</div>
+      <div><b>Mis arqueros</b><small>Gestiona tus deportistas</small></div>
+    </div>
+  </div>
 
   <div class="section-title">Arquería de competencia</div>
   <div class="cat-grid">
@@ -1311,7 +1329,10 @@ function renderArchery(key){
       <div class="m"><div class="mv">${isNum(avg)?avg.toFixed(1):'–'}</div><div class="ml">Puntaje medio</div></div>
     </div>
     <div style="font-size:12px;color:var(--muted);margin-top:10px">La app aprende tu forma de disparar: registra cada tiro con su puntaje y compara el último contra tu media para mostrarte qué cambió.</div>
-    ${n?`<button class="btn ghost" id="reset" style="margin-top:12px">Reiniciar perfil</button>`:''}
+    <div class="inputs" style="margin-top:12px">
+      <button class="btn ghost" id="vhist">Ver historial</button>
+      ${n?`<button class="btn ghost" id="reset">Reiniciar perfil</button>`:''}
+    </div>
   </div>
 
   <div class="card ${accent}">
@@ -1361,6 +1382,7 @@ function renderArchery(key){
 
   app.querySelector('.back').onclick=()=>{stopArch();go('#inicio');};
   const who=app.querySelector('.who');if(who)who.onclick=()=>{stopArch();go('#arqueros');};
+  const vhist=app.querySelector('#vhist');if(vhist)vhist.onclick=()=>{stopArch();go('#historial');};
   const reset=app.querySelector('#reset');
   if(reset)reset.onclick=()=>{if(confirmReset()){archSave(bow,{shots:[]});renderArchery(key);}};
   const file=app.querySelector('#file');
@@ -1396,7 +1418,8 @@ async function archStartCamera(key){
       app.querySelector('#camctl').classList.add('hidden');app.querySelector('#archstatus').classList.add('hidden');
       app.querySelector('#archlive').classList.add('hidden');};
     Object.assign(arch,{bow,key,video:vid,cv,aspect:vid.videoWidth/vid.videoHeight,
-      buf:[],hold:[],state:'idle',reset:true,await:false,t0:performance.now(),lastTs:-1,sens:getSens()});
+      buf:[],hold:[],state:'idle',reset:true,await:false,t0:performance.now(),lastTs:-1,sens:getSens(),
+      sessionId:'s'+Date.now(),sessionTs:Date.now()});
     arch.loop=requestAnimationFrame(archLoop);
   }catch(e){setLoad(false);showErr('No se pudo abrir la cámara: '+(e&&e.message?e.message:e));}
 }
@@ -1469,16 +1492,17 @@ function archCapture(){
     ${SCORES.map(s=>`<button class="btn ghost scbtn" data-s="${s}" style="padding:12px 0;justify-content:center;font-weight:750">${s}</button>`).join('')}
     </div><div style="font-size:11.5px;color:var(--muted2);margin-top:8px">X = diez central · M = fallo</div></div>`;
   box.querySelectorAll('.scbtn').forEach(b=>b.onclick=()=>{
-    saveShot(arch.bow,feat,b.dataset.s);box.classList.add('hidden');box.innerHTML='';
+    saveShot(arch.bow,feat,b.dataset.s,{id:arch.sessionId,ts:arch.sessionTs});box.classList.add('hidden');box.innerHTML='';
     arch.await=false;arch.reset=true;arch.state='idle';arch.hold=[];
     renderArchResults(arch.bow,arch.key);
     const el=app.querySelector('#archlive');if(el)el.innerHTML='';
   });
   box.scrollIntoView({behavior:'smooth',block:'center'});
 }
-function saveShot(bow,feat,scoreLabel){
+function saveShot(bow,feat,scoreLabel,sess){
   const store=archLoad(bow);
-  store.shots.push({f:feat.f,score:scoreLabel,drawLeft:feat.drawLeft,ts:Date.now()});
+  store.shots.push({f:feat.f,score:scoreLabel,drawLeft:feat.drawLeft,ts:Date.now(),
+    session:sess&&sess.id,sessionTs:sess&&sess.ts});
   archSave(bow,store);
 }
 function stopArch(){
@@ -1588,9 +1612,9 @@ function renderUploadShots(key,bow,data,shots){
     <button class="btn primary" id="savshots" style="margin-top:6px;justify-content:center">Guardar en mi perfil</button></div>`;
   el.innerHTML=html;
   el.querySelector('#savshots').onclick=()=>{
-    const store=archLoad(bow);let added=0;
+    const store=archLoad(bow);let added=0;const sid='s'+Date.now(),sts=Date.now();
     el.querySelectorAll('.scsel').forEach(sel=>{const i=+sel.dataset.i;const v=sel.value;
-      if(v){store.shots.push({f:shots[i].feat.f,score:v,drawLeft:shots[i].feat.drawLeft,ts:Date.now()});added++;}});
+      if(v){store.shots.push({f:shots[i].feat.f,score:v,drawLeft:shots[i].feat.drawLeft,ts:Date.now(),session:sid,sessionTs:sts});added++;}});
     if(!added){showErr('Selecciona el puntaje de al menos un tiro.');return;}
     archSave(bow,store);app.querySelector('#stage').classList.remove('on');renderArchery(key);
   };
@@ -1722,6 +1746,161 @@ function renderAthleteForm(a){
 }
 
 /* ============================================================================
+   HISTORIAL Y DASHBOARD — por arquero: sesiones, distribución, evolución,
+   mejores tiros, comparación de sesiones y exportación (CSV / PDF).
+============================================================================ */
+function allShots(id){ const out=[];
+  for(const b of ['recurve','compound']){const s=AV.archery[id+'__'+b];
+    if(s)for(const sh of s.shots)out.push(Object.assign({bow:b},sh));}
+  return out.sort((a,b)=>(a.sessionTs||a.ts||0)-(b.sessionTs||b.ts||0));
+}
+function sessionsOf(id){
+  const shots=allShots(id); const map=new Map();
+  for(const sh of shots){
+    let key=sh.session, legacy=!sh.session;
+    if(legacy){ const d=new Date(sh.ts||0); key='d'+d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); }
+    if(!map.has(key))map.set(key,{id:key,ts:sh.sessionTs||sh.ts||0,shots:[],legacy,bows:new Set()});
+    const g=map.get(key); g.shots.push(sh); g.bows.add(sh.bow);
+    const t=sh.sessionTs||sh.ts||0; if(t&&(!g.ts||t<g.ts))g.ts=t;
+  }
+  const arr=[...map.values()];
+  arr.forEach(g=>{ g.avg=mean(g.shots.map(s=>scoreNum(s.score))); g.best=Math.max(...g.shots.map(s=>scoreNum(s.score))); });
+  arr.sort((a,b)=>a.ts-b.ts); arr.forEach((g,i)=>g.n=i+1);
+  return arr;
+}
+function scoreDist(shots){ const d={}; for(const lb of SCORES)d[lb]=0; for(const s of shots)if(d[s.score]!=null)d[s.score]++; return d; }
+function fmtDate(ts){ if(!ts)return '—'; const d=new Date(ts); return d.toLocaleDateString('es',{day:'2-digit',month:'short',year:'numeric'}); }
+
+function csvCell(v){ v=v==null?'':String(v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }
+function exportCSV(id){
+  const a=athleteById(id), shots=allShots(id);
+  const cols=['fecha','sesion','modalidad','puntaje',...ARCH_FEATS.map(F=>F.k)];
+  const rows=[cols.join(',')];
+  for(const s of shots){ const d=new Date(s.ts||s.sessionTs||0);
+    rows.push([ d.toISOString(), s.session||'anterior', s.bow, s.score,
+      ...ARCH_FEATS.map(F=>isNum(s.f&&s.f[F.k])?(+s.f[F.k]).toFixed(4):'') ].map(csvCell).join(',')); }
+  const blob=new Blob([rows.join('\n')],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url; link.download='arqueria-'+((a&&a.name)||'arquero').replace(/[^\w\-]+/g,'_')+'.csv';
+  document.body.appendChild(link); link.click(); link.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function reportHTML(id){
+  const a=athleteById(id), shots=allShots(id), sessions=sessionsOf(id);
+  const avg=shots.length?mean(shots.map(s=>scoreNum(s.score))):NaN;
+  const best=shots.length?Math.max(...shots.map(s=>scoreNum(s.score))):NaN;
+  const sd=std(shots.map(s=>scoreNum(s.score)));
+  const dist=scoreDist(shots);
+  const row=(k,v)=>`<tr><td>${k}</td><td style="text-align:right">${v}</td></tr>`;
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Informe — ${esc(a?a.name:'')}</title>
+  <style>body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111;margin:32px;max-width:720px}
+  h1{font-size:22px;margin:0 0 2px} .sub{color:#666;font-size:13px;margin:0 0 18px}
+  h2{font-size:15px;border-bottom:1px solid #ddd;padding-bottom:4px;margin:22px 0 8px}
+  table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:5px 8px;border-bottom:1px solid #eee}
+  th{text-align:left;color:#555} .muted{color:#888;font-size:11px}
+  @media print{.noprint{display:none}}</style></head><body>
+  <h1>ArqueryVision — Informe del arquero</h1>
+  <p class="sub">${esc(a?a.name:'')} · ${BOW_LABEL[a&&a.bow]||'—'} · ${new Date().toLocaleDateString('es')}</p>
+  <h2>Resumen</h2><table>
+    ${row('Tiros registrados',shots.length)}
+    ${row('Sesiones',sessions.length)}
+    ${row('Puntaje medio',isNum(avg)?avg.toFixed(2):'—')}
+    ${row('Mejor tiro',isNum(best)?(best===10?'X/10':best):'—')}
+    ${row('Consistencia (desv. puntaje)',isNum(sd)?('± '+sd.toFixed(2)+' pts'):'—')}</table>
+  <h2>Distribución de puntajes</h2><table><tr><th>Puntaje</th><th style="text-align:right">Tiros</th></tr>
+    ${SCORES.filter(lb=>dist[lb]>0).map(lb=>row(lb,dist[lb])).join('')||row('—',0)}</table>
+  <h2>Sesiones</h2><table><tr><th>#</th><th>Fecha</th><th style="text-align:right">Tiros</th><th style="text-align:right">Media</th></tr>
+    ${sessions.map(g=>`<tr><td>${g.n}</td><td>${fmtDate(g.ts)}${g.legacy?' <span class="muted">(anterior)</span>':''}</td><td style="text-align:right">${g.shots.length}</td><td style="text-align:right">${isNum(g.avg)?g.avg.toFixed(1):'—'}</td></tr>`).join('')}</table>
+  <p class="muted" style="margin-top:24px">Generado por ArqueryVision. Los datos se procesan en el dispositivo.</p>
+  <button class="noprint" onclick="window.print()" style="margin-top:16px;padding:10px 16px">Imprimir / Guardar PDF</button>
+  </body></html>`;
+}
+function exportPDF(id){
+  const w=window.open('','_blank');
+  if(!w){showToast('Permite ventanas emergentes para generar el PDF');return;}
+  w.document.write(reportHTML(id)); w.document.close(); w.focus();
+  setTimeout(()=>{try{w.print();}catch(e){}},400);
+}
+
+function bars(items){ // items:[{label,value,color}]
+  const max=Math.max(1,...items.map(i=>i.value));
+  return `<div class="chart">${items.map(i=>`<div class="barrow">
+    <span class="blab">${i.label}</span>
+    <span class="btrack"><span class="bfill" style="width:${(i.value/max*100).toFixed(1)}%;background:${i.color||'var(--acc)'}"></span></span>
+    <span class="bval">${i.value}</span></div>`).join('')}</div>`;
+}
+let _cmpA=null,_cmpB=null;
+function renderHistorial(){
+  const a=activeAthlete();
+  if(!a){ app.innerHTML=`<div class="topbar"><button class="back">‹</button><div class="tt"><h2>Historial</h2><p>Sin arquero</p></div></div>
+    <div class="card"><h4>Elige un arquero</h4><p class="howto">Selecciona un arquero para ver su historial.</p>
+    <button class="btn primary" id="toarq" style="justify-content:center;margin-top:10px">Ir a «Mis arqueros»</button></div>`;
+    app.querySelector('.back').onclick=()=>go('#inicio'); app.querySelector('#toarq').onclick=()=>go('#arqueros'); return; }
+  const shots=allShots(a.id), sessions=sessionsOf(a.id);
+  const avg=shots.length?mean(shots.map(s=>scoreNum(s.score))):NaN;
+  const best=shots.length?Math.max(...shots.map(s=>scoreNum(s.score))):NaN;
+  const sd=std(shots.map(s=>scoreNum(s.score)));
+  const dist=scoreDist(shots);
+  const distItems=SCORES.filter(lb=>dist[lb]>0).map(lb=>({label:lb,value:dist[lb],color:lb==='X'||lb==='10'?'var(--gold)':lb==='M'?'var(--bad)':'var(--acc)'}));
+  const evoItems=sessions.map(g=>({label:'S'+g.n,value:+(isNum(g.avg)?g.avg.toFixed(1):0),color:'var(--acc2)'}));
+  const bestShots=shots.slice().sort((x,y)=>scoreNum(y.score)-scoreNum(x.score)).slice(0,3);
+  app.innerHTML=`
+  <div class="topbar"><button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>Historial · ${esc(a.name)}</h2><p>${BOW_LABEL[a.bow]||''} · ${shots.length} tiro${shots.length===1?'':'s'}</p></div>
+    <span class="pill who" data-go="arqueros" title="Cambiar de arquero">${esc(a.name)}</span></div>
+  ${!shots.length?`<p class="note">Este arquero aún no tiene tiros registrados. Entrena desde la pantalla de Recurvo o Compuesto para empezar a construir su historial.</p>`:`
+  <div class="card"><h4>Resumen</h4><div class="metrics">
+    <div class="m"><div class="mv">${shots.length}</div><div class="ml">Tiros</div></div>
+    <div class="m"><div class="mv">${sessions.length}</div><div class="ml">Sesiones</div></div>
+    <div class="m"><div class="mv">${isNum(avg)?avg.toFixed(1):'–'}</div><div class="ml">Puntaje medio</div></div>
+    <div class="m"><div class="mv">${isNum(best)?(best===10?'X/10':best):'–'}</div><div class="ml">Mejor</div></div>
+    <div class="m wide"><div class="mv">± ${isNum(sd)?sd.toFixed(1):'–'} <small>pts</small></div><div class="ml">Consistencia (desviación del puntaje)</div></div>
+  </div></div>
+  <div class="card"><h4>Distribución de puntajes</h4>${bars(distItems)}</div>
+  ${sessions.length>1?`<div class="card"><h4>Evolución (media por sesión)</h4>${bars(evoItems)}</div>`:''}
+  <div class="card"><h4>Mejores tiros</h4><ul class="fb">${bestShots.map(s=>`<li>
+    <span class="d" style="background:var(--gold)"></span>
+    <span><b>${s.score}</b> · ${s.bow==='compound'?'Compuesto':'Recurvo'} · ${fmtDate(s.sessionTs||s.ts)}
+    ${isNum(s.f&&s.f.bow_elbow)?' · codo arco '+Math.round(s.f.bow_elbow)+'°':''}</span></li>`).join('')}</ul></div>
+  <div class="card"><h4>Sesiones</h4><table><thead><tr><th>#</th><th>Fecha</th><th>Modalidad</th><th>Tiros</th><th>Media</th><th>Mejor</th></tr></thead>
+    <tbody>${sessions.slice().reverse().map(g=>`<tr><td>${g.n}</td><td>${fmtDate(g.ts)}${g.legacy?' ·ant.':''}</td>
+      <td>${[...g.bows].map(b=>b==='compound'?'C':'R').join('/')}</td><td>${g.shots.length}</td>
+      <td>${isNum(g.avg)?g.avg.toFixed(1):'–'}</td><td>${g.best===10?'X/10':g.best}</td></tr>`).join('')}</tbody></table></div>
+  ${sessions.length>=2?`<div class="card"><h4>Comparar dos sesiones</h4>
+    <div class="inputs" style="margin-bottom:10px">
+      <select id="cmpA" style="flex:1;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px">
+        ${sessions.map(g=>`<option value="${g.id}">S${g.n} · ${fmtDate(g.ts)}</option>`).join('')}</select>
+      <select id="cmpB" style="flex:1;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px">
+        ${sessions.map(g=>`<option value="${g.id}"${g.n===sessions.length?' selected':''}>S${g.n} · ${fmtDate(g.ts)}</option>`).join('')}</select>
+    </div><div id="cmpout"></div></div>`:''}
+  <div class="card"><h4>Exportar</h4><div class="inputs">
+    <button class="btn ghost" id="csv">Descargar CSV</button>
+    <button class="btn ghost" id="pdf">Informe PDF</button></div></div>`}`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+  const who=app.querySelector('.who');if(who)who.onclick=()=>go('#arqueros');
+  const csv=app.querySelector('#csv');if(csv)csv.onclick=()=>exportCSV(a.id);
+  const pdf=app.querySelector('#pdf');if(pdf)pdf.onclick=()=>exportPDF(a.id);
+  const cA=app.querySelector('#cmpA'),cB=app.querySelector('#cmpB');
+  if(cA&&cB){ const draw=()=>renderCompare(a.id,cA.value,cB.value);
+    cA.onchange=draw; cB.onchange=draw; draw(); }
+}
+function renderCompare(id,aId,bId){
+  const out=app.querySelector('#cmpout'); if(!out)return;
+  const sessions=sessionsOf(id); const A=sessions.find(s=>s.id===aId), B=sessions.find(s=>s.id===bId);
+  if(!A||!B||A.id===B.id){out.innerHTML='<p class="howto">Elige dos sesiones distintas.</p>';return;}
+  const all=allShots(id);
+  const rows=[];
+  for(const F of ARCH_FEATS){ const va=mean(A.shots.map(s=>s.f&&s.f[F.k])), vb=mean(B.shots.map(s=>s.f&&s.f[F.k]));
+    if(!isNum(va)||!isNum(vb))continue; const d=vb-va, sdv=std(all.map(s=>s.f&&s.f[F.k]))||1e-6;
+    rows.push({F,d,z:Math.abs(d)/sdv,mag:F.unit==='cm'?Math.abs(d)*SW_CM:Math.abs(d),dir:d>=0?F.pos:F.neg}); }
+  rows.sort((x,y)=>y.z-x.z);
+  const top=rows.slice(0,5);
+  out.innerHTML=`<p style="font-size:12.5px;color:var(--muted);margin:0 0 8px">De S${A.n} (media ${isNum(A.avg)?A.avg.toFixed(1):'–'}) a S${B.n} (media ${isNum(B.avg)?B.avg.toFixed(1):'–'}). Principales cambios técnicos:</p>
+    ${top.length?`<ul class="fb">${top.map(x=>`<li><span class="d" style="background:${x.F.color}"></span>
+      <span><b>${x.F.label}</b>: ${x.mag.toFixed(x.F.unit==='°'?0:1)}${x.F.unit} ${x.dir}</span></li>`).join('')}</ul>`
+      :'<p class="howto">No hay datos técnicos suficientes para comparar.</p>'}`;
+}
+
+/* ============================================================================
    PWA — instalación, Service Worker y avisos de actualización
 ============================================================================ */
 let deferredInstall=null;
@@ -1756,6 +1935,7 @@ function route(){
   stopCamera();stopArch();
   const h=location.hash.replace('#','')||'inicio';
   if(h==='arqueros')renderArqueros();
+  else if(h==='historial')renderHistorial();
   else if(h==='recurve'||h==='compound')renderArchery(h);
   else if(h==='inicio'||!ANALYSES[h])renderHome();
   else renderAnalysis(h);

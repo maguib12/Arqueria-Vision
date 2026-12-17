@@ -45,7 +45,33 @@ Verificado con Chromium headless (Playwright) sirviendo por HTTP local — 21/21
   acceso a ese host; la ruta de análisis no se modificó.
 - Instalación real de la PWA en un teléfono.
 
-### Pendiente (próximas fases)
+## Entregable 2 — Sesiones + Historial/Dashboard por arquero + export CSV/PDF
+
+**Fases cubiertas:** parte de 9 (historial, informes) y 12 (dashboard por arquero).
+
+### Archivos modificados
+- `index.html` — añadido módulo de historial/dashboard y concepto de sesión.
+
+### Qué quedó operativo (probado — 15/15 checks nuevos, 21/21 previos sin regresión)
+- **Sesiones**: cada tiro nuevo se etiqueta con `session`/`sessionTs` (una sesión
+  por entrenamiento con cámara y una por lote de video). Los tiros antiguos sin
+  sesión se agrupan por día como «anteriores».
+- **Historial/Dashboard por arquero** (`#historial`, solo del arquero activo):
+  resumen (tiros, sesiones, media, mejor, consistencia = desviación del puntaje),
+  **distribución de puntajes** (barras), **evolución** (media por sesión),
+  **mejores tiros**, tabla de **sesiones** y **comparador de dos sesiones**
+  (principales cambios técnicos entre ambas).
+- **Exportación**: **CSV** (una fila por tiro con fecha, sesión, modalidad,
+  puntaje y las 10 características) e **informe PDF** (vista imprimible →
+  «Guardar como PDF» del navegador).
+- Accesos: tarjetas «Historial» y «Mis arqueros» en la pantalla de inicio y
+  botón «Ver historial» en la pantalla de arquería.
+
+### No probado aquí
+- La generación del PDF depende del diálogo de impresión del navegador/dispositivo
+  (la vista del informe sí se genera); el CSV sí se probó de extremo a extremo.
+
+## Pendiente (próximas fases)
 - Fase 5–6: detección de componentes del arco (YOLO), modelos de pose adicionales
   y reconocimiento temporal de fases.
 - Fase 7–8: perfil de aprendizaje ampliado, biblioteca de arqueros profesionales.
