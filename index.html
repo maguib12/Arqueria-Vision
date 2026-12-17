@@ -1,0 +1,1471 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ArqueryVision — Análisis de arquería y ejercicios</title>
+<meta name="claude:search" content="App móvil de análisis de movimiento por visión artificial para arquería de competencia (recurvo y compuesto) y ejercicios. Sube un video o usa la cámara y detecta la postura con MediaPipe para medir el tiro con arco, flexiones, dominadas, peso muerto, carrera y escalada. Interfaz amigable en español.">
+<style>
+  :root{
+    --bg:#0b0f14; --bg2:#121820; --card:#161e28; --card2:#1c2632;
+    --line:#26323f; --txt:#e8eef5; --muted:#8fa3b8; --muted2:#60748a;
+    --acc:#22d3ee; --acc2:#34d399; --gold:#f5c451; --indigo:#818cf8;
+    --rose:#fb7185; --magenta:#e879f9; --ok:#34d399; --warn:#f5c451; --bad:#fb7185;
+    --radius:18px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:radial-gradient(1200px 700px at 50% -10%,#15202c 0%,var(--bg) 55%) fixed;
+    color:var(--txt); min-height:100vh; line-height:1.45;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .wrap{max-width:720px;margin:0 auto;padding:16px 16px 80px}
+  a{color:var(--acc)}
+  .hidden{display:none !important}
+
+  /* Header */
+  header.app{display:flex;align-items:center;gap:12px;padding:10px 4px 18px}
+  .logo{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;
+    background:linear-gradient(145deg,#0f3b43,#0b2a4a);border:1px solid var(--line);flex:0 0 auto}
+  .logo svg{width:26px;height:26px}
+  .brand h1{font-size:19px;margin:0;letter-spacing:.3px}
+  .brand p{margin:0;font-size:12.5px;color:var(--muted)}
+
+  /* Hero section titles */
+  .section-title{font-size:13px;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted2);
+    margin:22px 6px 10px;font-weight:700}
+
+  /* Archery category cards */
+  .cat-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:460px){.cat-grid{grid-template-columns:1fr}}
+  .cat{position:relative;overflow:hidden;border-radius:var(--radius);padding:18px 16px 16px;
+    border:1px solid var(--line);cursor:pointer;transition:transform .12s ease,border-color .12s;
+    background:linear-gradient(160deg,var(--card2),var(--card))}
+  .cat:active{transform:scale(.98)}
+  .cat .ico{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;margin-bottom:12px;
+    background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.25)}
+  .cat.compound .ico{background:rgba(245,196,81,.12);border-color:rgba(245,196,81,.28)}
+  .cat .ico svg{width:26px;height:26px}
+  .cat h3{margin:0 0 4px;font-size:17px}
+  .cat p{margin:0;font-size:12.5px;color:var(--muted)}
+  .cat .tag{position:absolute;top:14px;right:14px;font-size:10px;letter-spacing:.8px;
+    color:var(--acc);background:rgba(34,211,238,.1);padding:3px 8px;border-radius:20px;text-transform:uppercase}
+  .cat.compound .tag{color:var(--gold);background:rgba(245,196,81,.1)}
+
+  /* generic tiles */
+  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .tile{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;padding:13px 14px;cursor:pointer;transition:transform .12s,border-color .12s}
+  .tile:active{transform:scale(.98)}
+  .tile .ti{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex:0 0 auto;
+    background:rgba(129,140,248,.12);border:1px solid rgba(129,140,248,.22)}
+  .tile .ti svg{width:20px;height:20px}
+  .tile b{font-size:14px;display:block}
+  .tile small{font-size:11.5px;color:var(--muted)}
+
+  .note{font-size:12px;color:var(--muted2);margin:18px 6px;text-align:center;line-height:1.6}
+
+  /* Analysis screen */
+  .topbar{display:flex;align-items:center;gap:10px;margin:2px 0 14px}
+  .back{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--txt);
+    width:40px;height:40px;border-radius:12px;font-size:18px;cursor:pointer;flex:0 0 auto}
+  .topbar .tt{min-width:0}
+  .topbar h2{margin:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar p{margin:0;font-size:12px;color:var(--muted)}
+  .pill{font-size:10px;padding:3px 9px;border-radius:20px;border:1px solid var(--line);color:var(--muted);margin-left:auto;white-space:nowrap}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px}
+  .card h4{margin:0 0 10px;font-size:14px;color:var(--acc);letter-spacing:.3px}
+  .card.compound h4{color:var(--gold)}
+
+  .howto{font-size:13px;color:var(--muted);margin:0}
+  .howto li{margin:4px 0}
+
+  .inputs{display:flex;gap:10px;flex-wrap:wrap}
+  .btn{appearance:none;border:none;border-radius:13px;padding:13px 16px;font-size:14px;font-weight:650;
+    cursor:pointer;display:inline-flex;align-items:center;gap:9px;transition:transform .1s,opacity .2s}
+  .btn:active{transform:scale(.97)}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+  .btn.primary{background:linear-gradient(135deg,#19b6d4,#12a37d);color:#04121a;flex:1 1 auto;justify-content:center}
+  .btn.ghost{background:var(--card2);border:1px solid var(--line);color:var(--txt);flex:1 1 auto;justify-content:center}
+  .btn svg{width:18px;height:18px}
+
+  .stage{position:relative;width:100%;background:#05080c;border-radius:16px;overflow:hidden;
+    border:1px solid var(--line);aspect-ratio:3/4;display:none}
+  .stage.on{display:block}
+  .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  .stage video{z-index:1}
+  .stage canvas{z-index:2}
+  .stage .hud{position:absolute;z-index:3;left:12px;top:12px;right:12px;display:flex;justify-content:space-between;
+    font-size:12px;color:#cfe;text-shadow:0 1px 3px #000;pointer-events:none}
+  .progress{position:absolute;z-index:3;left:0;right:0;bottom:0;height:5px;background:rgba(255,255,255,.08)}
+  .progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2))}
+
+  .loader{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);margin-top:12px}
+  .spin{width:18px;height:18px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  /* metrics */
+  .metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .m{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:12px 13px}
+  .m .mv{font-size:24px;font-weight:750;letter-spacing:.3px}
+  .m .mv small{font-size:13px;color:var(--muted);font-weight:600}
+  .m .ml{font-size:11.5px;color:var(--muted);margin-top:2px}
+  .m.wide{grid-column:1/-1}
+  .score{display:flex;align-items:center;gap:14px}
+  .ring{--p:0;width:74px;height:74px;border-radius:50%;flex:0 0 auto;
+    background:conic-gradient(var(--acc) calc(var(--p)*1%),#223 0);display:grid;place-items:center}
+  .ring::after{content:"";position:absolute;width:56px;height:56px;border-radius:50%;background:var(--card2)}
+  .ring span{position:relative;z-index:1;font-size:21px;font-weight:750}
+  .ring.good{--acc:var(--ok)} .ring.mid{--acc:var(--warn)} .ring.low{--acc:var(--bad)}
+
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px;display:block;overflow-x:auto;white-space:nowrap}
+  th,td{padding:7px 9px;text-align:right;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
+  th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+  td.g{color:var(--ok)} td.b{color:var(--bad)} td.w{color:var(--warn)}
+
+  .fb{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:9px}
+  .fb li{display:flex;gap:10px;font-size:13.5px;align-items:flex-start;background:var(--card2);
+    border:1px solid var(--line);border-radius:12px;padding:11px 12px}
+  .fb .d{width:9px;height:9px;border-radius:50%;margin-top:5px;flex:0 0 auto}
+  .fb .d.ok{background:var(--ok)} .fb .d.warn{background:var(--warn)} .fb .d.bad{background:var(--bad)} .fb .d.info{background:var(--acc)}
+
+  .err{background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.3);color:#ffc9d2;
+    border-radius:12px;padding:12px;font-size:13px;margin-top:12px}
+  .badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:20px;background:var(--card2);border:1px solid var(--line);color:var(--muted);margin-left:6px}
+  footer{text-align:center;font-size:11px;color:var(--muted2);padding:24px 0 4px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+
+<script type="module">
+/* ============================================================================
+   ArqueryVision — análisis de movimiento en el navegador (MediaPipe Pose)
+   Adaptación de la metodología de github.com/jeremyipark/vision-demos:
+   señal 1D -> suavizado (mediana + media) -> línea base por percentil ->
+   amplitud robusta -> conteo por histéresis -> tiempos por velocidad ->
+   calificación por umbrales. Todo corre en el dispositivo; sin servidor.
+============================================================================ */
+
+/* ---- Carga del modelo de pose -------------------------------------------- */
+const POSE_MODEL_B64 = "__POSE_MODEL_B64__"; // se inyecta al publicar como artefacto
+const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task";
+const WASM_URL  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm";
+const MOD_URL   = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs";
+
+let _landmarker=null, _loadingPromise=null;
+async function getLandmarker(onMsg){
+  if(_landmarker) return _landmarker;
+  if(_loadingPromise) return _loadingPromise;
+  _loadingPromise = (async()=>{
+    onMsg && onMsg("Cargando motor de visión…");
+    const vision = await import(MOD_URL);
+    const { FilesetResolver, PoseLandmarker } = vision;
+    const fileset = await FilesetResolver.forVisionTasks(WASM_URL);
+    onMsg && onMsg("Cargando modelo de postura…");
+    const base = {delegate:"GPU"};
+    if(POSE_MODEL_B64 && !POSE_MODEL_B64.startsWith("__")){
+      base.modelAssetBuffer = b64ToBytes(POSE_MODEL_B64);
+    } else {
+      base.modelAssetPath = MODEL_URL;
+    }
+    let lm;
+    try{
+      lm = await PoseLandmarker.createFromOptions(fileset,{baseOptions:base,runningMode:"VIDEO",numPoses:1});
+    }catch(e){
+      base.delegate="CPU";
+      lm = await PoseLandmarker.createFromOptions(fileset,{baseOptions:base,runningMode:"VIDEO",numPoses:1});
+    }
+    _landmarker = lm; return lm;
+  })();
+  return _loadingPromise;
+}
+function b64ToBytes(b64){
+  const bin=atob(b64); const u=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+  return u;
+}
+
+/* ---- MediaPipe BlazePose: índices de puntos clave (33) ------------------- */
+const P = {nose:0,leftEyeInner:1,leftEye:2,leftEyeOuter:3,rightEyeInner:4,rightEye:5,rightEyeOuter:6,
+  leftEar:7,rightEar:8,mouthL:9,mouthR:10,
+  lsho:11,rsho:12,lelb:13,relb:14,lwri:15,rwri:16,
+  lpinky:17,rpinky:18,lindex:19,rindex:20,lthumb:21,rthumb:22,
+  lhip:23,rhip:24,lknee:25,rknee:26,lank:27,rank:28,
+  lheel:29,rheel:30,lfoot:31,rfoot:32};
+const CONNECTIONS=[
+  [11,12,'torso'],[11,23,'torso'],[12,24,'torso'],[23,24,'torso'],
+  [11,13,'la'],[13,15,'la'],
+  [12,14,'ra'],[14,16,'ra'],
+  [23,25,'ll'],[25,27,'ll'],[27,31,'ll'],[27,29,'ll'],
+  [24,26,'rl'],[26,28,'rl'],[28,32,'rl'],[28,30,'rl'],
+];
+const COL={la:'#22d3ee',ra:'#818cf8',ll:'#e879f9',rl:'#fb7185',torso:'#cbd5e1'};
+
+/* ============================ utilidades numéricas ======================== */
+const isNum=Number.isFinite;
+function median(a){const b=a.filter(isNum).slice().sort((x,y)=>x-y);if(!b.length)return NaN;
+  const m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2;}
+function mean(a){const b=a.filter(isNum);return b.length?b.reduce((s,x)=>s+x,0)/b.length:NaN;}
+function std(a){const b=a.filter(isNum);if(b.length<2)return NaN;const m=mean(b);
+  return Math.sqrt(b.reduce((s,x)=>s+(x-m)*(x-m),0)/b.length);}
+function percentile(a,p){const b=a.filter(isNum).slice().sort((x,y)=>x-y);if(!b.length)return NaN;
+  const i=(p/100)*(b.length-1),lo=Math.floor(i),hi=Math.ceil(i);
+  return lo===hi?b[lo]:b[lo]+(b[hi]-b[lo])*(i-lo);}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+function fillGaps(x){ // interpola NaN linealmente
+  const n=x.length,out=x.slice();let first=-1;
+  const idx=[];for(let i=0;i<n;i++)if(isNum(x[i]))idx.push(i);
+  if(!idx.length)return out.fill(0);
+  for(let i=0;i<n;i++){
+    if(isNum(out[i])){first=i;continue;}
+    // buscar vecinos
+    let lo=i;while(lo>=0&&!isNum(x[lo]))lo--;
+    let hi=i;while(hi<n&&!isNum(x[hi]))hi++;
+    if(lo<0&&hi<n)out[i]=x[hi];
+    else if(hi>=n&&lo>=0)out[i]=x[lo];
+    else if(lo>=0&&hi<n)out[i]=x[lo]+(x[hi]-x[lo])*((i-lo)/(hi-lo));
+    else out[i]=0;
+  }
+  return out;
+}
+function medianFilter(x,k){ if(k<3)return x.slice(); if(k%2===0)k++;
+  const n=x.length,h=k>>1,out=new Array(n);
+  for(let i=0;i<n;i++){const w=[];for(let j=-h;j<=h;j++){const p=clamp(i+j,0,n-1);if(isNum(x[p]))w.push(x[p]);}
+    out[i]=w.length?median(w):NaN;}
+  return out;}
+function boxFilter(x,k){ if(k<2)return x.slice(); if(k%2===0)k++;
+  const n=x.length,h=k>>1,out=new Array(n);
+  for(let i=0;i<n;i++){let s=0,c=0;for(let j=-h;j<=h;j++){const p=clamp(i+j,0,n-1);if(isNum(x[p])){s+=x[p];c++;}}
+    out[i]=c?s/c:NaN;}
+  return out;}
+function smooth(x,km,kb){return boxFilter(medianFilter(fillGaps(x),km),kb);}
+function gradient(y){const n=y.length,g=new Array(n);
+  for(let i=0;i<n;i++){if(i===0)g[i]=y[1]-y[0];else if(i===n-1)g[i]=y[n-1]-y[n-2];else g[i]=(y[i+1]-y[i-1])/2;}
+  return g;}
+function robustAmplitude(sig){
+  const fin=sig.filter(isNum);if(!fin.length)return 0;
+  const top=Math.max(...fin);if(top<=0)return 0;
+  const peaks=[];
+  for(let i=1;i<sig.length-1;i++)
+    if(isNum(sig[i-1])&&isNum(sig[i])&&isNum(sig[i+1])&&sig[i]>=sig[i-1]&&sig[i]>sig[i+1]&&sig[i]>0.3*top)
+      peaks.push(sig[i]);
+  if(peaks.length>=3)return median(peaks);
+  return percentile(fin,95);
+}
+/* conteo por histéresis: señal ~0 abajo, pico arriba. gate opcional (bool[]) */
+function countReps(sig,amp,peakFrac,resetFrac,gate){
+  if(amp<=0||sig.length<3)return [];
+  const high=peakFrac*amp,low=resetFrac*amp;
+  let state='down',valley=0,peak=0,peakV=-Infinity;const reps=[];
+  for(let i=0;i<sig.length;i++){
+    const g=gate?gate[i]:true;
+    if(state==='down'){
+      if(sig[i]<sig[valley])valley=i;
+      if(sig[i]>high&&g){state='up';peak=i;peakV=sig[i];}
+    }else{
+      if(sig[i]>peakV){peak=i;peakV=sig[i];}
+      if(sig[i]<low){reps.push({valley,peak,end:i});state='down';valley=i;}
+    }
+  }
+  if(state==='up')reps.push({valley,peak,end:sig.length-1});
+  return reps;
+}
+/* inicio del movimiento: retrocede desde el punto más rápido (método velocidad) */
+function onsetIndex(sig,valley,peak,frac){
+  if(peak<=valley)return valley;
+  const seg=sig.slice(valley,peak+1);if(seg.length<3)return valley;
+  const vel=gradient(seg);let f=0;for(let i=1;i<vel.length;i++)if(vel[i]>vel[f])f=i;
+  if(vel[f]<=0)return valley;
+  const floor=frac*vel[f];let i=f;while(i>0&&vel[i]>floor)i--;
+  return valley+i;
+}
+/* fin del movimiento hacia adelante */
+function offsetIndex(sig,peak,hi,frac){
+  if(hi<=peak)return peak;
+  const seg=sig.slice(peak,hi+1);if(seg.length<3)return peak;
+  const vel=gradient(seg).map(v=>-v);let f=0;for(let i=1;i<vel.length;i++)if(vel[i]>vel[f])f=i;
+  if(vel[f]<=0)return hi;
+  const floor=frac*vel[f];let i=f;while(i<vel.length-1&&vel[i]>floor)i++;
+  return peak+i;
+}
+function angle(a,b,c){ // ángulo interior en b, con puntos [x,y] ya en unidades de alto
+  const u=[a[0]-b[0],a[1]-b[1]],v=[c[0]-b[0],c[1]-b[1]];
+  const d=Math.hypot(u[0],u[1])*Math.hypot(v[0],v[1]);if(!d)return NaN;
+  return Math.acos(clamp((u[0]*v[0]+u[1]*v[1])/d,-1,1))*180/Math.PI;
+}
+function dist(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1]);}
+
+/* ============================ captura de frames =========================== */
+/* frames: [{t, lm}] donde lm es el array de 33 landmarks {x,y,v} o null */
+function kp(frame,i,aspect){ // punto en unidades de alto (x escalada por aspecto)
+  if(!frame||!frame.lm)return null;const p=frame.lm[i];
+  if(!p||p.v<0.35)return null;return [p.x*aspect,p.y];
+}
+function kpv(frame,i,aspect,minv){ const p=frame&&frame.lm?frame.lm[i]:null;
+  if(!p||p.v<(minv??0.35))return null;return [p.x*aspect,p.y];}
+
+async function processMedia(opts){
+  // opts: {video, mode:'file'|'camera', onFrame, onProgress, maxSeconds, targetFps}
+  const lm=await getLandmarker();
+  const video=opts.video;
+  const W=video.videoWidth, H=video.videoHeight, aspect=W/H;
+  const frames=[];
+  const target=opts.targetFps||15;
+  let lastTs=-1;
+  const push=(t)=>{
+    const res=lm.detectForVideo(video, Math.max(lastTs+1, Math.round(t*1000)));
+    lastTs=Math.max(lastTs+1, Math.round(t*1000));
+    let one=null;
+    if(res && res.landmarks && res.landmarks.length){
+      const a=res.landmarks[0], w=(res.worldLandmarks&&res.worldLandmarks[0])||null;
+      one=a.map((p,i)=>({x:p.x,y:p.y,z:p.z,v:(p.visibility??1),
+        wz:(w&&w[i])?w[i].z:0,wx:(w&&w[i])?w[i].x:0,wy:(w&&w[i])?w[i].y:0}));
+    }
+    frames.push({t, lm:one});
+    opts.onFrame && opts.onFrame(video, one, aspect);
+    return one;
+  };
+
+  if(opts.mode==='camera'){
+    return {frames, aspect, W, H, live:true, push, video};
+  }
+  // modo archivo: recorrer por seeking
+  const dur=Math.min(video.duration||0, opts.maxSeconds||90);
+  const dt=1/target;
+  video.pause();
+  const seek=(t)=>new Promise((res)=>{
+    let done=false;const on=()=>{if(done)return;done=true;video.removeEventListener('seeked',on);res();};
+    video.addEventListener('seeked',on);
+    try{video.currentTime=t;}catch(e){on();}
+    setTimeout(on,500);
+  });
+  for(let t=0;t<=dur+1e-6;t+=dt){
+    await seek(Math.min(t,dur));
+    push(video.currentTime);
+    opts.onProgress && opts.onProgress(Math.min(t/dur,1));
+  }
+  return {frames, aspect, W, H, live:false};
+}
+
+/* dibuja el esqueleto sobre el canvas */
+function drawPose(canvas, video, lm, aspect){
+  const ctx=canvas.getContext('2d');
+  const W=video.videoWidth,H=video.videoHeight;
+  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
+  ctx.clearRect(0,0,W,H);
+  if(!lm)return;
+  ctx.lineWidth=Math.max(2,W/220);
+  for(const [a,b,c] of CONNECTIONS){
+    const pa=lm[a],pb=lm[b];if(!pa||!pb||pa.v<0.4||pb.v<0.4)continue;
+    ctx.strokeStyle=COL[c]||'#cbd5e1';ctx.beginPath();
+    ctx.moveTo(pa.x*W,pa.y*H);ctx.lineTo(pb.x*W,pb.y*H);ctx.stroke();
+  }
+  for(let i=11;i<lm.length;i++){const p=lm[i];if(!p||p.v<0.4)continue;
+    ctx.fillStyle='#eef6ff';ctx.beginPath();ctx.arc(p.x*W,p.y*H,Math.max(2.5,W/180),0,7);ctx.fill();}
+}
+
+/* =========================== calificación auxiliar ======================== */
+function scoreRing(el,pct){
+  pct=clamp(Math.round(pct),0,100);el.style.setProperty('--p',pct);
+  el.querySelector('span').textContent=pct;
+  el.classList.remove('good','mid','low');
+  el.classList.add(pct>=75?'good':pct>=55?'mid':'low');
+}
+function fbItem(kind,text){return `<li><span class="d ${kind}"></span><span>${text}</span></li>`;}
+
+/* ============================================================================
+   ANALIZADORES
+============================================================================ */
+
+/* ---------- FLEXIONES (push_ups) ------------------------------------------ */
+function pickSide(frames,joints){ // devuelve 'l' o 'r' según visibilidad acumulada
+  let L=0,R=0;
+  for(const f of frames){if(!f.lm)continue;
+    for(const j of joints){L+=f.lm[P['l'+j]]?.v||0;R+=f.lm[P['r'+j]]?.v||0;}}
+  return L>=R?'l':'r';
+}
+function series(frames,aspect,idx){ // y en unidades de alto
+  return frames.map(f=>kp(f,idx,aspect));
+}
+function analyzePushups(data){
+  const {frames,aspect}=data;
+  const t=frames.map(f=>f.t);
+  const side=pickSide(frames,['sho','elb','wri','hip','ank']);
+  const S=P[side+'sho'],E=P[side+'elb'],Wr=P[side+'wri'],Hp=P[side+'hip'],An=P[side+'ank'];
+  const sho=series(frames,aspect,S),elb=series(frames,aspect,E),wri=series(frames,aspect,Wr),
+        hip=series(frames,aspect,Hp),ank=series(frames,aspect,An);
+  // longitud de brazo (mediana)
+  const armLen=median(frames.map((f,i)=>sho[i]&&elb[i]&&wri[i]?dist(sho[i],elb[i])+dist(elb[i],wri[i]):NaN));
+  // altura del hombro sobre la muñeca, en largos de brazo
+  const raw=frames.map((f,i)=>sho[i]&&wri[i]?(wri[i][1]-sho[i][1])/armLen:NaN);
+  const h=smooth(raw,5,5);
+  const top=percentile(h,90);
+  const depth=h.map(v=>top-v);
+  const amp=robustAmplitude(depth);
+  const elbowAng=frames.map((f,i)=>sho[i]&&elb[i]&&wri[i]?angle(sho[i],elb[i],wri[i]):NaN);
+  // línea del cuerpo: desvío de la cadera respecto a hombro-tobillo
+  const bodyLine=frames.map((f,i)=>{
+    if(!sho[i]||!hip[i]||!ank[i])return NaN;
+    const bend=180-angle(sho[i],hip[i],ank[i]);
+    const dx=sho[i][0]-ank[i][0];const tt=dx?(hip[i][0]-ank[i][0])/dx:0;
+    const lineY=ank[i][1]+tt*(sho[i][1]-ank[i][1]);
+    return bend*(hip[i][1]<lineY?1:-1);
+  });
+  const cyc=countReps(depth,amp,0.5,0.2);
+  const reps=cyc.map((c,n)=>{
+    const bottom=c.peak; // depth máximo = más abajo
+    const hiEnd=n+1<cyc.length?cyc[n+1].peak:h.length-1;
+    let topI=bottom;for(let i=bottom;i<=hiEnd;i++)if(isNum(h[i])&&h[i]>h[topI])topI=i;
+    const down=median(medianFilter(h,5).slice(Math.max(0,bottom-2),bottom+3).filter(isNum));
+    const up=h[topI];
+    const seg=bodyLine.slice(c.valley,topI+1).filter(isNum);
+    let worst=0;for(const x of seg)if(Math.abs(x)>Math.abs(worst))worst=x;
+    const fullDown=down<=0.45, fullUp=up>=0.9*top, straight=Math.abs(worst)<=15;
+    return {n:n+1, t0:t[c.valley], tb:t[bottom], tt:t[topI],
+      ecc:t[bottom]-t[c.valley], conc:t[topI]-t[bottom],
+      down, up, back:worst, fullDown, fullUp, straight,
+      ok:fullDown&&fullUp};
+  }).filter(r=>r.conc>=0.1 || true);
+  const full=reps.filter(r=>r.ok).length, straightN=reps.filter(r=>r.straight).length;
+  const concs=reps.map(r=>r.conc).filter(isNum);
+  return {
+    kind:'reps', side,
+    big:[{v:reps.length,l:'Flexiones contadas'},
+         {v:reps.length?full+'/'+reps.length:'–',l:'Rango completo'},
+         {v:reps.length?straightN+'/'+reps.length:'–',l:'Espalda recta'},
+         {v:concs.length?mean(concs).toFixed(2):'–',u:'s',l:'Empuje medio'}],
+    table:{head:['Rep','Bajada','Empuje','Profund.','Subida','Espalda'],
+      rows:reps.map(r=>[r.n, r.ecc.toFixed(2)+'s', r.conc.toFixed(2)+'s',
+        r.down.toFixed(2), r.fullUp?'ok':'baja', isNum(r.back)?(r.back>0?'+':'')+r.back.toFixed(0)+'°':'–'])},
+    feedback: feedbackPushups(reps,full,straightN)
+  };
+}
+function feedbackPushups(reps,full,straightN){
+  const fb=[];
+  if(!reps.length){fb.push(['bad','No se detectaron repeticiones. Graba de perfil, con todo el cuerpo en cuadro y el piso nivelado.']);return fb;}
+  fb.push(['info',`Se contaron <b>${reps.length}</b> flexiones (medido del lado ${'visible'}).`]);
+  const fd=reps.length-full;
+  if(fd>0)fb.push(['warn',`${fd} repetición(es) no bajaron lo suficiente — busca que el pecho llegue cerca del piso.`]);
+  else fb.push(['ok','Rango de bajada completo en todas las repeticiones.']);
+  const sd=reps.length-straightN;
+  if(sd>0)fb.push(['warn',`${sd} repetición(es) con la cadera fuera de línea — mantén el abdomen firme (plancha recta).`]);
+  else fb.push(['ok','Espalda recta durante toda la serie.']);
+  const concs=reps.map(r=>r.conc);
+  if(concs.length>2 && concs[concs.length-1]>1.4*concs[0])fb.push(['info','El empuje se hizo más lento al final: señal de fatiga.']);
+  return fb;
+}
+
+/* ---------- DOMINADAS (chin_ups) ------------------------------------------ */
+function meanY(frames,aspect,idxs){return frames.map(f=>{
+  if(!f.lm)return NaN;const v=[];for(const i of idxs){const p=f.lm[i];if(p&&p.v>=0.35)v.push(p.y);}return v.length?mean(v):NaN;});}
+function analyzeChinups(data){
+  const {frames,aspect}=data;const t=frames.map(f=>f.t);
+  const torso=fillGaps(meanY(frames,aspect,[P.lsho,P.rsho,P.lhip,P.rhip]));
+  const hands=fillGaps(meanY(frames,aspect,[P.lwri,P.rwri]));
+  const eyes=fillGaps(meanY(frames,aspect,[P.leftEye,P.rightEye]));
+  const hasHands=hands.some(isNum);
+  const raw=hasHands?frames.map((f,i)=>hands[i]-torso[i]):torso.map(v=>-v);
+  const sm=smooth(raw,5,7);
+  const base=percentile(sm,10);
+  const disp=sm.map(v=>v-base);
+  const amp=robustAmplitude(disp);
+  const headMargin=frames.map((f,i)=>hands[i]-eyes[i]); // >0 ojos sobre las manos
+  const gate=headMargin.map(v=>v>0);
+  const cyc=countReps(disp,amp,0.6,0.3,gate);
+  const reps=cyc.map((c,n)=>{
+    const onset=onsetIndex(disp,c.valley,c.peak,0.1);
+    return {n:n+1,ascent:t[c.peak]-t[c.valley],moving:t[c.peak]-t[onset],
+      descent:t[c.end]-t[c.peak],total:t[c.end]-t[c.valley],h:disp[c.peak]};
+  });
+  const mv=reps.map(r=>r.moving).filter(isNum);
+  return {kind:'reps',
+    big:[{v:reps.length,l:'Dominadas'},
+      {v:mv.length?mean(mv).toFixed(2):'–',u:'s',l:'Tirón medio'},
+      {v:mv.length?Math.min(...mv).toFixed(2):'–',u:'s',l:'Más rápida'},
+      {v:reps.length?(reps.length/Math.max(t[t.length-1],1)*60).toFixed(0):'–',u:'r/min',l:'Ritmo'}],
+    table:{head:['Rep','Subida','Tirón','Bajada','Ciclo'],
+      rows:reps.map(r=>[r.n,r.ascent.toFixed(2)+'s',r.moving.toFixed(2)+'s',r.descent.toFixed(2)+'s',r.total.toFixed(2)+'s'])},
+    feedback:(()=>{const fb=[];
+      if(!reps.length){fb.push(['bad','No se detectaron dominadas. Graba de frente o perfil, con las manos y la cara visibles; se cuenta solo si los ojos superan las manos (mentón sobre la barra).']);return fb;}
+      fb.push(['info',`<b>${reps.length}</b> dominadas con mentón sobre la barra.`]);
+      if(mv.length>2&&mv[mv.length-1]>1.3*mv[0])fb.push(['warn','El tirón se alargó al final de la serie: fatiga.']);
+      else fb.push(['ok','Ritmo del tirón constante.']);
+      const desc=reps.map(r=>r.descent).filter(isNum);
+      if(desc.length&&mean(desc)<0.4)fb.push(['warn','Bajadas muy rápidas (casi en caída) — controla la fase excéntrica.']);
+      return fb;})()};
+}
+
+/* ---------- PESO MUERTO (deadlift) ---------------------------------------- */
+function analyzeDeadlift(data){
+  const {frames,aspect}=data;const t=frames.map(f=>f.t);
+  const side=pickSide(frames,['sho','hip','knee']);
+  const S=P[side+'sho'],Hp=P[side+'hip'],K=P[side+'knee'];
+  const sho=series(frames,aspect,S),hip=series(frames,aspect,Hp),knee=series(frames,aspect,K);
+  const hipAng=frames.map((f,i)=>sho[i]&&hip[i]&&knee[i]?angle(sho[i],hip[i],knee[i]):NaN);
+  const hs=smooth(hipAng,5,5);
+  const baseH=percentile(hs,10);
+  const ext=hs.map(v=>v-baseH); // extensión de cadera sobre el fondo
+  const amp=robustAmplitude(ext);
+  const cyc=countReps(ext,amp,0.6,0.3);
+  // aproximación 2D de "espalda": inclinación del torso vs. muslo durante el primer tirón
+  const reps=cyc.map((c,n)=>{
+    const onset=onsetIndex(ext,c.valley,c.peak,0.1);
+    const lockout=c.peak;
+    let kneeI=onset;for(let i=onset;i<=lockout;i++){if(isNum(ext[i])&&ext[i]>=0.5*ext[lockout]){kneeI=i;break;}}
+    const hipMax=Math.max(...hs.slice(c.valley,c.end+1).filter(isNum));
+    // curvatura de espalda aproximada: variación del ángulo torso-vertical en el primer tirón (poca var = recta)
+    const round=roundScore(frames,aspect,side,onset,kneeI);
+    return {n:n+1,onset:t[onset],lock:t[lockout],lift:t[lockout]-t[onset],
+      lower:t[c.end]-t[lockout],hip:hipMax,round};
+  });
+  const lifts=reps.map(r=>r.lift).filter(isNum);
+  const rounded=reps.filter(r=>r.round>0.5).length;
+  return {kind:'reps',side,
+    big:[{v:reps.length,l:'Repeticiones'},
+      {v:lifts.length?mean(lifts).toFixed(2):'–',u:'s',l:'Tirón medio'},
+      {v:reps.length?(reps.length-rounded)+'/'+reps.length:'–',l:'Espalda neutra*'},
+      {v:reps.length?Math.round(mean(reps.map(r=>r.hip)))+'°':'–',l:'Extensión cadera'}],
+    table:{head:['Rep','Tirón','Bajada','Cadera','Espalda*'],
+      rows:reps.map(r=>[r.n,r.lift.toFixed(2)+'s',r.lower.toFixed(2)+'s',Math.round(r.hip)+'°',
+        r.round>0.5?'redondeada':'neutra'])},
+    feedback:(()=>{const fb=[];
+      if(!reps.length){fb.push(['bad','No se detectaron repeticiones. Graba de perfil, con el cuerpo completo visible.']);return fb;}
+      fb.push(['info',`<b>${reps.length}</b> repeticiones (contadas por la apertura de cadera).`]);
+      if(rounded>0)fb.push(['warn',`${rounded} repetición(es) con posible redondeo de espalda en el primer tirón — mantén el pecho alto y la espalda neutra.`]);
+      else fb.push(['ok','La espalda se mantuvo neutra en el tramo evaluado.']);
+      fb.push(['info','*El juicio de espalda es una aproximación 2D (sin el modelo de lenguaje del repo original); úsalo como guía, no como veredicto.']);
+      return fb;})()};
+}
+function roundScore(frames,aspect,side,a,b){
+  // 0 = recta, 1 = redondeada. Aproxima la constancia del ángulo torso-muslo.
+  const S=P[side+'sho'],Hp=P[side+'hip'],K=P[side+'knee'];
+  const vals=[];
+  for(let i=a;i<=b;i++){const f=frames[i];const s=kp(f,S,aspect),h=kp(f,Hp,aspect),k=kp(f,K,aspect);
+    if(s&&h&&k){ // ángulo del torso respecto al muslo
+      vals.push(angle(s,h,k));}}
+  if(vals.length<3)return 0;
+  // si el torso "colapsa" (ángulo muy cerrado y variable) lo tomamos como redondeo
+  const v=std(vals);const m=mean(vals);
+  return clamp((v-6)/14 + (m<55?0.3:0),0,1);
+}
+
+/* ---------- CARRERA (running) --------------------------------------------- */
+function analyzeRunning(data){
+  const {frames,aspect}=data;const t=frames.map(f=>f.t);
+  const legLen=median(frames.map(f=>{
+    const h=kp(f,P.lhip,aspect),k=kp(f,P.lknee,aspect),a=kp(f,P.lank,aspect);
+    const h2=kp(f,P.rhip,aspect),k2=kp(f,P.rknee,aspect),a2=kp(f,P.rank,aspect);
+    const L=h&&k&&a?dist(h,k)+dist(k,a):NaN, R=h2&&k2&&a2?dist(h2,k2)+dist(k2,a2):NaN;
+    return mean([L,R]);
+  }));
+  const strikes=[]; const kneeAtContact=[];
+  for(const sfx of ['l','r']){
+    const ank=series(frames,aspect,P[sfx+'ank']).map(p=>p?p[1]:NaN);
+    const ground=percentile(ank,90); // mayor y = más abajo
+    const height=ank.map(v=>isNum(v)?(ground-v)/legLen:NaN);
+    const hs=smooth(height,3,3);
+    const amp=robustAmplitude(hs);
+    const contact=0.15*amp;
+    // cruce descendente del umbral
+    for(let i=1;i<hs.length;i++){
+      if(isNum(hs[i-1])&&isNum(hs[i])&&hs[i-1]>contact&&hs[i]<=contact){
+        const tt=t[i-1]+(t[i]-t[i-1])*((hs[i-1]-contact)/((hs[i-1]-hs[i])||1));
+        strikes.push({t:tt,foot:sfx});
+        // ángulo de rodilla en contacto
+        const h=kp(frames[i],P[sfx+'hip'],aspect),k=kp(frames[i],P[sfx+'knee'],aspect),a=kp(frames[i],P[sfx+'ank'],aspect);
+        if(h&&k&&a)kneeAtContact.push(angle(h,k,a));
+      }
+    }
+  }
+  strikes.sort((a,b)=>a.t-b.t);
+  // zancadas: mismo pie a mismo pie
+  const strideTimes={l:[],r:[]};
+  for(const sfx of ['l','r']){
+    const ts=strikes.filter(s=>s.foot===sfx).map(s=>s.t);
+    for(let i=1;i<ts.length;i++)strideTimes[sfx].push(ts[i]-ts[i-1]);
+  }
+  const allStride=[...strideTimes.l,...strideTimes.r].filter(v=>v>0.3&&v<2);
+  const cadence=allStride.length?120/mean(allStride):NaN;
+  const kneeC=mean(kneeAtContact);
+  return {kind:'metric',
+    big:[{v:isNum(cadence)?Math.round(cadence):'–',u:'ppm',l:'Cadencia'},
+      {v:strikes.length,l:'Apoyos detectados'},
+      {v:isNum(kneeC)?Math.round(kneeC)+'°':'–',l:'Rodilla en contacto'},
+      {v:allStride.length?mean(allStride).toFixed(2):'–',u:'s',l:'Zancada media'}],
+    feedback:(()=>{const fb=[];
+      if(!isNum(cadence)){fb.push(['bad','No se pudo medir la cadencia. Graba de perfil con las piernas completas en cuadro.']);return fb;}
+      fb.push(['info',`Cadencia de <b>${Math.round(cadence)}</b> pasos por minuto.`]);
+      if(cadence<160)fb.push(['warn','Cadencia baja (<160 ppm): podrías estar sobrezancando. Prueba pasos más cortos y frecuentes.']);
+      else if(cadence>190)fb.push(['info','Cadencia alta (>190 ppm): típica de ritmos rápidos.']);
+      else fb.push(['ok','Cadencia en un rango eficiente (160–190 ppm).']);
+      if(isNum(kneeC)&&kneeC>172)fb.push(['warn','La rodilla llega casi recta al contacto — busca una ligera flexión para amortiguar.']);
+      fb.push(['info','En 2D no se evalúa el tipo de pisada ni la caída de cadera; úsalo como referencia de cadencia.']);
+      return fb;})()};
+}
+
+/* ---------- ESCALADA (rock_climbing, adaptación 2D) ----------------------- */
+function analyzeClimbing(data, is3d){
+  const {frames,aspect}=data;const t=frames.map(f=>f.t);
+  // centro de masa aproximado (media de hombros y caderas)
+  const com=frames.map(f=>{if(!f.lm)return null;
+    const ids=[P.lsho,P.rsho,P.lhip,P.rhip];const xs=[],ys=[];
+    for(const i of ids){const p=f.lm[i];if(p&&p.v>=0.35){xs.push(p.x*aspect);ys.push(p.y);}}
+    return xs.length?[mean(xs),mean(ys)]:null;});
+  // altura alcanzada: mano más alta (menor y) respecto a la cadera inicial
+  const handY=frames.map(f=>{const l=kp(f,P.lwri,aspect),r=kp(f,P.rwri,aspect);
+    const v=[l?l[1]:NaN,r?r[1]:NaN].filter(isNum);return v.length?Math.min(...v):NaN;});
+  const startRef=percentile(com.map(c=>c?c[1]:NaN),90);
+  const reach=startRef-Math.min(...handY.filter(isNum)); // en alturas de cuadro
+  // movimientos: desplazamientos significativos de muñecas/pies
+  let moves=0;const limbs=[P.lwri,P.rwri,P.lank,P.rank];const lastPos={};
+  const span=median(frames.map(f=>{const a=kp(f,P.lsho,aspect),b=kp(f,P.rsho,aspect);return a&&b?dist(a,b):NaN;}))||0.1;
+  for(let i=0;i<frames.length;i++){for(const L of limbs){const p=kp(frames[i],L,aspect);
+    if(!p)continue;if(lastPos[L]){const d=dist(p,lastPos[L]);
+      if(d>0.9*span){moves++;lastPos[L]=p;}}else lastPos[L]=p;}}
+  // tiempo en movimiento vs. quieto
+  let moving=0,total=0;
+  for(let i=1;i<com.length;i++){if(com[i]&&com[i-1]){total++;if(dist(com[i],com[i-1])>0.012)moving++;}}
+  const stillPct=total?(1-moving/total)*100:NaN;
+  const onWall=t[t.length-1]||0;
+  return {kind:'metric',
+    big:[{v:isNum(reach)?(reach*100).toFixed(0):'–',u:'%alt',l:'Alcance vertical'},
+      {v:Math.round(moves/2),l:'Movimientos de mano'},
+      {v:onWall.toFixed(1),u:'s',l:'Tiempo en pared'},
+      {v:isNum(stillPct)?Math.round(stillPct)+'%':'–',l:'Tiempo en reposo'}],
+    feedback:(()=>{const fb=[];
+      if(is3d)fb.push(['info','La versión 3D original usa LiDAR (iPhone) para medir en metros; en el navegador no hay profundidad, así que esto es el mismo análisis de movimiento en 2D.']);
+      fb.push(['info','Análisis de eficiencia de movimiento (sin segmentación de presas, que en el repo usa el modelo SAM).']);
+      if(isNum(stillPct)){
+        if(stillPct>55)fb.push(['ok','Mucho tiempo en reposo entre movimientos: escalada controlada, buen uso de posiciones de descanso.']);
+        else fb.push(['warn','Poco reposo: escalada continua/apurada. Busca pausas en buenas presas para recuperar.']);
+      }
+      fb.push(['info','Grábate de frente a la pared, con todo el cuerpo en cuadro y cámara fija.']);
+      return fb;})()};
+}
+
+/* ---------- ARQUERÍA (recurvo / compuesto) -------------------------------- */
+function analyzeArchery(data, bow){
+  // bow: 'recurve' | 'compound'
+  const {frames,aspect}=data;const t=frames.map(f=>f.t);
+  const C = bow==='compound'
+    ? {tremorGood:0.012,tremorOk:0.022,bowMin:165,bowMax:182,holdMin:1.0,ftBack:0.4,label:'Compuesto'}
+    : {tremorGood:0.018,tremorOk:0.030,bowMin:168,bowMax:184,holdMin:1.2,ftBack:1.2,label:'Recurvo'};
+  // determinar mano de cuerda (más cerca de la nariz) y mano de arco
+  let drawIsLeft=0,n=0;
+  for(const f of frames){if(!f.lm)continue;const nose=kp(f,P.nose,aspect);
+    const l=kp(f,P.lwri,aspect),r=kp(f,P.rwri,aspect);if(!nose)continue;
+    if(l&&r){n++;drawIsLeft+=dist(l,nose)<dist(r,nose)?1:0;}}
+  const drawLeft = n? (drawIsLeft/n>0.5):true;
+  const dPre=drawLeft?'l':'r', bPre=drawLeft?'r':'l';
+  const Dw=P[dPre+'wri'],De=P[dPre+'elb'],Ds=P[dPre+'sho'];
+  const Bw=P[bPre+'wri'],Be=P[bPre+'elb'],Bs=P[bPre+'sho'];
+  const nose=series(frames,aspect,P.nose);
+  const dwri=series(frames,aspect,Dw),bwri=series(frames,aspect,Bw);
+  const delb=series(frames,aspect,De),dsho=series(frames,aspect,Ds);
+  const belb=series(frames,aspect,Be),bsho=series(frames,aspect,Bs);
+  const shoulderW=median(frames.map((f,i)=>bsho[i]&&dsho[i]?dist(bsho[i],dsho[i]):NaN))||0.15;
+  // señal: cercanía de la mano de cuerda a la cara (pico y meseta en el anclaje)
+  const d2face=frames.map((f,i)=>dwri[i]&&nose[i]?dist(dwri[i],nose[i])/shoulderW:NaN);
+  const maxD=percentile(d2face,95);
+  const closeness=d2face.map(v=>isNum(v)?maxD-v:NaN);
+  const sm=smooth(closeness,3,3);
+  const base=percentile(sm,15);
+  const sig=sm.map(v=>v-base);
+  const amp=robustAmplitude(sig);
+  const facing = (()=>{ // hacia dónde apunta (signo x de la muñeca de arco respecto al hombro de cuerda)
+    const d=frames.map((f,i)=>bwri[i]&&dsho[i]?bwri[i][0]-dsho[i][0]:NaN).filter(isNum);
+    return median(d)>=0?1:-1;})();
+  const cyc=countReps(sig,amp,0.55,0.3);
+  const shots=cyc.map((c,k)=>{
+    // anclaje alcanzado: primer frame que llega a 0.9 del pico dentro del pulso
+    let anchor=c.peak;for(let i=c.valley;i<=c.peak;i++)if(isNum(sig[i])&&sig[i]>=0.9*sig[c.peak]){anchor=i;break;}
+    // liberación: caída rápida tras el pico
+    let rel=c.peak;const hi=Math.min(c.end,sig.length-1);
+    for(let i=c.peak;i<hi;i++)if(isNum(sig[i])&&sig[i]<0.6*sig[c.peak]){rel=i;break;}
+    const onset=onsetIndex(sig,c.valley,anchor,0.12);
+    const holdWin=[]; for(let i=anchor;i<=rel;i++)holdWin.push(i);
+    // estabilidad: desviación de la muñeca de arco durante el anclaje (en anchos de hombro)
+    const bx=holdWin.map(i=>bwri[i]?bwri[i][0]/shoulderW:NaN);
+    const by=holdWin.map(i=>bwri[i]?bwri[i][1]/shoulderW:NaN);
+    const tremor=Math.hypot(std(bx)||0,std(by)||0);
+    // ángulo del codo del brazo de arco (extensión)
+    const bowElb=mean(holdWin.map(i=>bsho[i]&&belb[i]&&bwri[i]?angle(bsho[i],belb[i],bwri[i]):NaN));
+    // altura del codo de cuerda respecto a la mano (alineación de la flecha)
+    const elbAlign=mean(holdWin.map(i=>dwri[i]&&delb[i]?(dwri[i][1]-delb[i][1])/shoulderW:NaN)); // >0 codo sobre mano
+    // anclaje: distancia mano-nariz en el anclaje (en anchos de hombro)
+    const anchorDist=mean(holdWin.map(i=>d2face[i]));
+    // follow-through: desplazamiento horizontal de la mano de cuerda tras soltar
+    const after=Math.min(rel+Math.round(0.3/((t[1]-t[0])||0.07)),sig.length-1);
+    const ftDx=(dwri[after]&&dwri[rel])?(dwri[after][0]-dwri[rel][0])/shoulderW:NaN;
+    const ftBack=isNum(ftDx)? -facing*ftDx : NaN; // >0 hacia atrás (buena tensión de espalda)
+    return {k:k+1,draw:t[anchor]-t[onset],hold:t[rel]-t[anchor],total:t[c.end]-t[onset],
+      tremor,bowElb,elbAlign,anchorDist,ftBack};
+  }).filter(s=>s.hold>0.15);
+
+  // consistencia del anclaje entre tiros
+  const anchorConsist = shots.length>1? std(shots.map(s=>s.anchorDist)) : 0;
+
+  // puntuación por tiro
+  const scored = shots.map(s=>{
+    const sc={};
+    // estabilidad
+    sc.stab = s.tremor<=C.tremorGood?100 : s.tremor>=C.tremorOk?45 : 100-55*((s.tremor-C.tremorGood)/(C.tremorOk-C.tremorGood));
+    // brazo de arco
+    sc.bow = (s.bowElb>=C.bowMin&&s.bowElb<=C.bowMax)?100 : clamp(100-Math.min(Math.abs(s.bowElb-C.bowMin),Math.abs(s.bowElb-C.bowMax))*4,40,100);
+    // alineación del codo de cuerda (debe estar a la altura de la mano o algo por encima)
+    sc.elb = s.elbAlign>=-0.05 ? clamp(80+ s.elbAlign*60,60,100) : clamp(80+s.elbAlign*120,20,80);
+    // follow-through (tensión de espalda)
+    sc.ft = bow==='compound'
+      ? clamp(70+ (isNum(s.ftBack)? (Math.abs(s.ftBack)<0.6?30:10):0),40,100) // compuesto: poco recorrido está bien
+      : (isNum(s.ftBack)? clamp(55+ s.ftBack*45/C.ftBack,20,100) : 60); // recurvo: premia ir hacia atrás
+    sc.total = Math.round(0.4*sc.stab+0.2*sc.bow+0.18*sc.elb+0.22*sc.ft);
+    return {...s,sc};
+  });
+  const avg = scored.length? Math.round(mean(scored.map(s=>s.sc.total))):0;
+  const avgTremor=mean(scored.map(s=>s.tremor));
+  const avgHold=mean(scored.map(s=>s.hold));
+  const avgBow=mean(scored.map(s=>s.bowElb));
+
+  return {kind:'archery',bow,drawLeft,
+    score:avg,
+    big:[{v:scored.length,l:'Tiros detectados'},
+      {v:isNum(avgHold)?avgHold.toFixed(1):'–',u:'s',l:'Anclaje/apuntado'},
+      {v:isNum(avgBow)?Math.round(avgBow)+'°':'–',l:'Codo brazo de arco'},
+      {v:isNum(avgTremor)?(avgTremor*100).toFixed(1):'–',u:'',l:'Oscilación (menor=mejor)'}],
+    table:{head:['Tiro','Apertura','Anclaje','Codo arco','Estab.','F-through','Punt.'],
+      rows:scored.map(s=>[s.k,s.draw.toFixed(2)+'s',s.hold.toFixed(2)+'s',
+        isNum(s.bowElb)?Math.round(s.bowElb)+'°':'–',
+        (s.tremor*100).toFixed(1),
+        isNum(s.ftBack)?(s.ftBack>0?'atrás':'adel.'):'–',
+        {v:s.sc.total, cls:s.sc.total>=75?'g':s.sc.total>=55?'w':'b'}])},
+    feedback: feedbackArchery(scored,bow,C,anchorConsist,drawLeft)
+  };
+}
+function feedbackArchery(shots,bow,C,anchorConsist,drawLeft){
+  const fb=[];
+  if(!shots.length){
+    fb.push(['bad','No se detectaron tiros. Grábate de perfil (cámara al costado), con el arco, la cara y ambos brazos en cuadro, y cámara fija sobre trípode.']);
+    return fb;
+  }
+  fb.push(['info',`Se detectaron <b>${shots.length}</b> tiro(s). Mano de cuerda: <b>${drawLeft?'izquierda':'derecha'}</b>. Categoría: <b>${C.label}</b>.`]);
+  const tremor=mean(shots.map(s=>s.tremor));
+  if(tremor<=C.tremorGood)fb.push(['ok','Excelente estabilidad en el anclaje: el brazo de arco se mantiene muy firme.']);
+  else if(tremor<=C.tremorOk)fb.push(['warn','Estabilidad aceptable, pero hay oscilación. '+(bow==='compound'?'En compuesto, con el "wall" (let-off) deberías lograr una mira casi inmóvil.':'Trabaja la transferencia a la espalda para sostener sin temblor.')]);
+  else fb.push(['bad','Mucha oscilación del brazo de arco al apuntar. Revisa la fuerza del arco, la postura y la respiración.']);
+
+  const bowE=mean(shots.map(s=>s.bowElb));
+  if(isNum(bowE)){
+    if(bowE<C.bowMin)fb.push(['warn',`Codo del brazo de arco algo flexionado (${Math.round(bowE)}°). Extiende hacia el blanco sin bloquear la articulación.`]);
+    else if(bowE>C.bowMax)fb.push(['warn',`Codo del brazo de arco hiperextendido/bloqueado (${Math.round(bowE)}°). Deja una micro-flexión para no sufrir el latigazo de la cuerda.`]);
+    else fb.push(['ok',`Extensión del brazo de arco correcta (${Math.round(bowE)}°).`]);
+  }
+  const elb=mean(shots.map(s=>s.elbAlign));
+  if(isNum(elb)){
+    if(elb<-0.05)fb.push(['warn','El codo de la mano de cuerda está bajo (por debajo de la línea de la flecha). Súbelo para alinearlo con la flecha y cargar la espalda.']);
+    else fb.push(['ok','Codo de cuerda bien alineado con la línea de la flecha.']);
+  }
+  const hold=mean(shots.map(s=>s.hold));
+  if(isNum(hold)&&hold<C.holdMin)fb.push(['warn',`Tiempo de anclaje corto (${hold.toFixed(1)}s). `+(bow==='compound'?'En compuesto conviene asentar la mira y ejecutar sin precipitarse.':'Asegura un anclaje firme antes de expandir hacia la clicker.')]);
+  else if(isNum(hold))fb.push(['ok',`Tiempo de anclaje adecuado (${hold.toFixed(1)}s).`]);
+
+  // follow-through
+  const backShots=shots.filter(s=>isNum(s.ftBack)&&s.ftBack>0).length;
+  if(bow==='recurve'){
+    if(backShots>=Math.ceil(shots.length*0.6))fb.push(['ok','Buen follow-through: la mano de cuerda continúa hacia atrás (tensión de espalda).']);
+    else fb.push(['warn','La mano de cuerda tiende a irse hacia adelante al soltar ("pluck"). Mantén la expansión y deja que la mano reaccione hacia atrás junto al cuello.']);
+  } else {
+    fb.push(['info','En compuesto, con suelta mecánica, el recorrido de la mano tras soltar es pequeño; lo clave es una suelta "sorpresa" sin anticipar.']);
+  }
+
+  if(shots.length>1){
+    if(anchorConsist<0.15)fb.push(['ok','Anclaje muy consistente entre tiros: misma referencia en la cara.']);
+    else fb.push(['warn','El punto de anclaje varía entre tiros. Busca siempre la misma referencia (mandíbula/kisser/nariz) para agrupar mejor.']);
+  }
+  fb.push(['info','Nota: análisis biomecánico 2D orientado a la técnica; no mide la puntuación en la diana. Para mejores resultados graba de perfil con trípode.']);
+  return fb;
+}
+
+/* ---------- ARQUERÍA: entrenamiento disparo a disparo + aprendizaje -------- */
+function P2(f,i,aspect,mv){const p=f&&f.lm?f.lm[i]:null;
+  if(!p||(p.v!==undefined&&p.v<(mv??0.3)))return null;return [p.x*aspect,p.y];}
+const SW_CM=38; // ancho de hombros asumido (cm) para dar magnitudes aproximadas
+// Características por tiro, con color y lenguaje de cambio (según lo pedido)
+const ARCH_FEATS=[
+ {k:'bow_elbow',   label:'Codo del brazo de arco', color:'#fb923c', unit:'°',  pos:'más abierto', neg:'más flexionado'},
+ {k:'bow_height',  label:'Altura del brazo de arco',color:'#fb923c', unit:'cm', pos:'más alto',    neg:'más bajo'},
+ {k:'grip_angle',  label:'Empuñadura (muñeca de arco)',color:'#e879f9',unit:'°',pos:'más arriba', neg:'más abajo'},
+ {k:'draw_back',   label:'Mano de cuerda (recorrido atrás)',color:'#38bdf8',unit:'cm',pos:'más atrás',neg:'más adelante'},
+ {k:'draw_height', label:'Altura de la mano de cuerda',color:'#38bdf8',unit:'cm',pos:'más arriba', neg:'más abajo'},
+ {k:'anchor',      label:'Anclaje / encare',      color:'#f87171', unit:'cm', pos:'más separado',neg:'más pegado'},
+ {k:'peep_eye',    label:'Alineación ojo / peep', color:'#fde047', unit:'cm', pos:'peep sobre el ojo',neg:'peep bajo el ojo'},
+ {k:'head_tilt',   label:'Inclinación de la cabeza',color:'#fde047',unit:'°', pos:'más inclinada',neg:'más recta'},
+ {k:'draw_elbow',  label:'Codo de cuerda (pull)',  color:'#38bdf8', unit:'cm', pos:'más alto/atrás',neg:'más bajo/adelante'},
+ {k:'shoulder_tilt',label:'Nivel de hombros',     color:'#cbd5e1', unit:'°',  pos:'más inclinado',neg:'más nivelado'},
+];
+const FEATMAP=Object.fromEntries(ARCH_FEATS.map(F=>[F.k,F]));
+
+// Extrae el vector de características desde los cuadros del anclaje (ventana de sostén).
+function extractArchFeatures(holdFrames, aspect){
+  const get=(f,i,mv)=>P2(f,i,aspect,mv??0.3);
+  let dl=0,c=0;
+  for(const f of holdFrames){const nose=get(f,P.nose),l=get(f,P.lwri),r=get(f,P.rwri);
+    if(nose&&l&&r){c++;dl+=dist(l,nose)<dist(r,nose)?1:0;}}
+  const drawLeft=c?dl/c>0.5:true;
+  const dP=drawLeft?'l':'r', bP=drawLeft?'r':'l';
+  const acc={}; for(const F of ARCH_FEATS)acc[F.k]=[]; const facings=[];
+  for(const f of holdFrames){
+    const nose=get(f,P.nose);
+    const Dw=get(f,P[dP+'wri']),De=get(f,P[dP+'elb']),Ds=get(f,P[dP+'sho']);
+    const Bw=get(f,P[bP+'wri']),Be=get(f,P[bP+'elb']),Bs=get(f,P[bP+'sho']);
+    const eyeA=get(f,drawLeft?P.leftEye:P.rightEye);
+    const le=get(f,P.leftEye), re=get(f,P.rightEye);
+    const mouth=get(f,drawLeft?P.mouthL:P.mouthR)||nose;
+    if(!Ds||!Bs)continue;
+    const sw=dist(Bs,Ds)||0.12;
+    const fac=(Bw&&Ds)?(Math.sign(Bw[0]-Ds[0])||1):1; facings.push(fac);
+    if(Bs&&Be&&Bw)acc.bow_elbow.push(angle(Bs,Be,Bw));
+    if(Bw&&Bs)acc.bow_height.push((Bs[1]-Bw[1])/sw);
+    if(Be&&Bw)acc.grip_angle.push(Math.atan2(-(Bw[1]-Be[1]),Math.abs(Bw[0]-Be[0])+1e-6)*180/Math.PI);
+    if(Dw&&Ds)acc.draw_back.push(fac*(Ds[0]-Dw[0])/sw);
+    if(Dw&&nose)acc.draw_height.push((nose[1]-Dw[1])/sw);
+    if(Dw&&mouth)acc.anchor.push(dist(Dw,mouth)/sw);
+    if(Dw&&eyeA)acc.peep_eye.push((eyeA[1]-Dw[1])/sw);
+    if(le&&re)acc.head_tilt.push(Math.atan2(re[1]-le[1],Math.abs(re[0]-le[0])+1e-6)*180/Math.PI);
+    if(Dw&&De&&Bw){const dx=Bw[0]-Dw[0],dy=Bw[1]-Dw[1],L=Math.hypot(dx,dy)||1;
+      const perp=((De[0]-Dw[0])*dy-(De[1]-Dw[1])*dx)/L; acc.draw_elbow.push(fac*(-perp)/sw);}
+    if(Bs&&Ds)acc.shoulder_tilt.push(Math.atan2(Bs[1]-Ds[1],Math.abs(Bs[0]-Ds[0])+1e-6)*180/Math.PI);
+  }
+  const f={}; let n=0; for(const F of ARCH_FEATS){f[F.k]=mean(acc[F.k]);if(isNum(f[F.k]))n++;}
+  return {drawLeft, facing:Math.sign(mean(facings))||1, f, valid:n>=5};
+}
+
+// Dibuja los puntos de color sobre el arquero (en vivo o en video).
+function drawArchOverlay(canvas, video, lm, aspect){
+  const ctx=canvas.getContext('2d');const W=video.videoWidth,H=video.videoHeight;
+  if(!W||!H)return; if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
+  ctx.clearRect(0,0,W,H); if(!lm)return;
+  const g=(i)=>{const p=lm[i];return (p&&p.v>=0.3)?[p.x*W,p.y*H]:null;};
+  const nose=g(P.nose),l=g(P.lwri),r=g(P.rwri);
+  let drawLeft=true;
+  if(nose&&l&&r)drawLeft=dist([l[0]/W,l[1]/H],[nose[0]/W,nose[1]/H])<dist([r[0]/W,r[1]/H],[nose[0]/W,nose[1]/H]);
+  const dP=drawLeft?'l':'r',bP=drawLeft?'r':'l';
+  const Dw=g(P[dP+'wri']),De=g(P[dP+'elb']),Ds=g(P[dP+'sho']),Di=g(P[dP+'index']);
+  const Bw=g(P[bP+'wri']),Be=g(P[bP+'elb']),Bs=g(P[bP+'sho']);
+  const le=g(P.leftEye),re=g(P.rightEye),mouth=g(drawLeft?P.mouthL:P.mouthR);
+  const R=Math.max(5,W/90), LW=Math.max(3,W/160);
+  const seg=(a,b,col)=>{if(!a||!b)return;ctx.strokeStyle=col;ctx.lineWidth=LW;ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();};
+  const dot=(p,col,rr)=>{if(!p)return;ctx.fillStyle=col;ctx.strokeStyle='rgba(0,0,0,.5)';ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(p[0],p[1],rr||R,0,7);ctx.fill();ctx.stroke();};
+  // NARANJA: brazo de arco
+  seg(Bs,Be,'#fb923c');seg(Be,Bw,'#fb923c');dot(Be,'#fb923c');
+  // MAGENTA: empuñadura / muñeca de arco
+  dot(Bw,'#e879f9',R*1.2);
+  // AZUL: mano de cuerda y codo de cuerda (pull)
+  seg(De,Dw,'#38bdf8');dot(De,'#38bdf8');dot(Dw,'#38bdf8',R*1.2);if(Di)dot(Di,'#38bdf8',R*0.7);
+  // ROJO: encare de la cuerda (mano a la cara)
+  if(Dw&&mouth){seg(Dw,mouth,'#f87171');dot(mouth,'#f87171',R*0.8);}
+  // AMARILLO: ojos + línea de alineación (peep)
+  if(le&&re){seg(le,re,'#fde047');dot(le,'#fde047',R*0.7);dot(re,'#fde047',R*0.7);}
+  const aimEye=drawLeft?le:re;
+  if(aimEye&&Bw){ctx.save();ctx.strokeStyle='rgba(253,224,71,.6)';ctx.lineWidth=Math.max(2,W/300);
+    ctx.setLineDash([W/60,W/60]);ctx.beginPath();ctx.moveTo(aimEye[0],aimEye[1]);ctx.lineTo(Bw[0],Bw[1]);ctx.stroke();ctx.restore();}
+}
+
+// ---- Perfil del arquero (persistente por categoría) ----
+function getSens(){const v=parseFloat(localStorage.getItem('av_arch_sens'));return isNum(v)?clamp(v,0,1):0.5;}
+function setSens(v){try{localStorage.setItem('av_arch_sens',String(v));}catch(e){}}
+function sensLabel(v){return v<0.34?'Baja':v<0.67?'Media':'Alta';}
+function archKey(bow){return 'av_arch_'+bow;}
+function archLoad(bow){try{const d=JSON.parse(localStorage.getItem(archKey(bow)));return (d&&d.shots)?d:{shots:[]};}catch(e){return {shots:[]};}}
+function archSave(bow,data){try{localStorage.setItem(archKey(bow),JSON.stringify(data));}catch(e){}}
+function scoreNum(label){return label==='X'?10:label==='M'?0:(+label);}
+function featMean(shots,k){return mean(shots.map(s=>s.f[k]));}
+function featStd(shots,k){return std(shots.map(s=>s.f[k]));}
+function meanRef(shots){const r={};for(const F of ARCH_FEATS)r[F.k]=featMean(shots,F.k);return r;}
+function weightedRef(shots){const r={};for(const F of ARCH_FEATS){let sw=0,ss=0;
+  for(const s of shots){const w=Math.pow(Math.max(0,scoreNum(s.score)),2)+0.1;const v=s.f[F.k];
+    if(isNum(v)){sw+=w*v;ss+=w;}}r[F.k]=ss?sw/ss:NaN;}return r;}
+function pearson(x,y){const pts=[];for(let i=0;i<x.length;i++)if(isNum(x[i])&&isNum(y[i]))pts.push([x[i],y[i]]);
+  if(pts.length<4)return NaN;const mx=mean(pts.map(p=>p[0])),my=mean(pts.map(p=>p[1]));
+  let sxy=0,sx=0,sy=0;for(const[a,b]of pts){sxy+=(a-mx)*(b-my);sx+=(a-mx)**2;sy+=(b-my)**2;}
+  return (sx&&sy)?sxy/Math.sqrt(sx*sy):NaN;}
+// Cambios del último tiro respecto a una referencia, ordenados por relevancia.
+function compareToRef(last,ref,shots){
+  const rows=[];
+  for(const F of ARCH_FEATS){const v=last.f[F.k],rr=ref[F.k];if(!isNum(v)||!isNum(rr))continue;
+    const d=v-rr,sd=featStd(shots,F.k)||1e-6;
+    rows.push({F,d,z:Math.abs(d)/sd,mag:F.unit==='cm'?Math.abs(d)*SW_CM:Math.abs(d),dir:d>=0?F.pos:F.neg});}
+  rows.sort((a,b)=>b.z-a.z);return rows;
+}
+function archCorrelations(shots){
+  if(shots.length<8)return [];
+  const sc=shots.map(s=>scoreNum(s.score)),out=[];
+  for(const F of ARCH_FEATS){const r=pearson(shots.map(s=>s.f[F.k]),sc);if(isNum(r))out.push({F,r});}
+  out.sort((a,b)=>Math.abs(b.r)-Math.abs(a.r));return out;
+}
+
+/* ============================================================================
+   REGISTRO DE ANÁLISIS
+============================================================================ */
+const ICONS={
+  target:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg>',
+  bow:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3c6 2 9 6 9 9s-3 7-9 9"/><path d="M5 3v18"/><path d="M5 12h14"/><path d="M19 9l-3 3 3 3"/></svg>',
+  pushup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="8" r="2"/><path d="M8 9l6 3 6-1M3 18h18M8 12l-2 6M14 12v6"/></svg>',
+  pull:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16"/><circle cx="12" cy="9" r="2"/><path d="M12 11v5M9 7l3 2 3-2M9 20l3-4 3 4"/></svg>',
+  climb:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="13" cy="5" r="2"/><path d="M13 7l-3 4 3 2 1 5M10 11l-4 1M14 9l5 2M8 21l2-5"/></svg>',
+  run:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="15" cy="5" r="2"/><path d="M14 8l-4 3 2 4-3 5M12 11l5 2M7 10l3-1M12 15l4 1"/></svg>',
+  dead:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9v6M21 9v6M6 10v4M18 10v4M6 12h12"/><circle cx="12" cy="6" r="1.6"/></svg>',
+};
+const ANALYSES={
+  recurve:{title:'Arquería · Recurvo',sub:'Competencia · arco recurvo',icon:ICONS.bow,accent:'',
+    how:['Grábate <b>de perfil</b> (cámara al costado), con arco, cara y ambos brazos en cuadro.','Usa trípode: la cámara debe quedar <b>fija</b>.','Dispara 1 a 6 flechas; se analiza cada ciclo de tiro.'],
+    run:(d)=>analyzeArchery(d,'recurve')},
+  compound:{title:'Arquería · Compuesto',sub:'Competencia · arco compuesto',icon:ICONS.bow,accent:'compound',
+    how:['Grábate <b>de perfil</b>, con arco, cara y ambos brazos en cuadro.','Trípode: cámara <b>fija</b>.','Dispara 1 a 6 flechas; se mide estabilidad en el "wall", anclaje y suelta.'],
+    run:(d)=>analyzeArchery(d,'compound')},
+  pushups:{title:'Flexiones',sub:'Conteo + rango + espalda',icon:ICONS.pushup,
+    how:['Grábate <b>de perfil</b>, cuerpo completo y piso nivelado.'],run:analyzePushups},
+  chinups:{title:'Dominadas',sub:'Conteo + tiempos (mentón sobre barra)',icon:ICONS.pull,
+    how:['Grábate de frente o perfil, con manos y cara visibles.'],run:analyzeChinups},
+  deadlift:{title:'Peso muerto',sub:'Conteo + cadera + espalda*',icon:ICONS.dead,
+    how:['Grábate <b>de perfil</b>, cuerpo completo visible.'],run:analyzeDeadlift},
+  running:{title:'Carrera',sub:'Cadencia + apoyos + rodilla',icon:ICONS.run,
+    how:['Grábate de perfil con las piernas completas en cuadro.'],run:analyzeRunning},
+  climbing:{title:'Escalada',sub:'Eficiencia de movimiento (2D)',icon:ICONS.climb,
+    how:['Grábate de frente a la pared, cuerpo completo, cámara fija.'],run:(d)=>analyzeClimbing(d,false)},
+  climbing3d:{title:'Escalada 3D',sub:'Movimiento (sin LiDAR en web)',icon:ICONS.climb,
+    how:['Igual que escalada; la versión 3D original necesita LiDAR de iPhone.'],run:(d)=>analyzeClimbing(d,true)},
+};
+
+/* ============================================================================
+   INTERFAZ
+============================================================================ */
+const app=document.getElementById('app');
+function esc(s){return String(s)}
+function go(hash){location.hash=hash}
+
+function renderHome(){
+  app.innerHTML=`
+  <header class="app">
+    <div class="logo">${ICONS.target}</div>
+    <div class="brand"><h1>ArqueryVision</h1><p>Análisis de técnica por visión artificial</p></div>
+  </header>
+
+  <div class="section-title">Arquería de competencia</div>
+  <div class="cat-grid">
+    <div class="cat" data-go="recurve">
+      <span class="tag">Recurvo</span>
+      <div class="ico">${ICONS.bow}</div>
+      <h3>Recurvo</h3>
+      <p>Postura, brazo de arco, anclaje, estabilidad y tensión de espalda.</p>
+    </div>
+    <div class="cat compound" data-go="compound">
+      <span class="tag">Compuesto</span>
+      <div class="ico">${ICONS.bow}</div>
+      <h3>Compuesto</h3>
+      <p>Estabilidad en el "wall", anclaje consistente y suelta limpia.</p>
+    </div>
+  </div>
+
+  <div class="section-title">Otros análisis</div>
+  <div class="tiles">
+    ${['pushups','chinups','deadlift','running','climbing','climbing3d'].map(k=>`
+      <div class="tile" data-go="${k}">
+        <div class="ti">${ANALYSES[k].icon}</div>
+        <div><b>${ANALYSES[k].title}</b><small>${ANALYSES[k].sub}</small></div>
+      </div>`).join('')}
+  </div>
+
+  <p class="note">Todo el procesamiento ocurre en tu dispositivo con MediaPipe Pose.<br>
+  Sube un video o usa la cámara. Nada se envía a ningún servidor.</p>
+  <footer>Basado en la metodología de vision-demos · Apache-2.0</footer>`;
+  app.querySelectorAll('[data-go]').forEach(e=>e.onclick=()=>go('#'+e.dataset.go));
+}
+
+function renderAnalysis(key){
+  const A=ANALYSES[key];if(!A){go('#inicio');return;}
+  const camOK = !!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+  app.innerHTML=`
+  <div class="topbar">
+    <button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>${A.title}</h2><p>${A.sub}</p></div>
+    <span class="pill">en el dispositivo</span>
+  </div>
+
+  <div class="card ${A.accent||''}">
+    <h4>Cómo grabar</h4>
+    <ul class="howto">${A.how.map(h=>`<li>${h}</li>`).join('')}</ul>
+    <div class="inputs" style="margin-top:12px">
+      <button class="btn primary" id="pick">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 15V3m0 0l-4 4m4-4l4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        Subir video
+      </button>
+      <button class="btn ghost" id="cam" ${camOK?'':'disabled'}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+        ${camOK?'Usar cámara':'Cámara no disp.'}
+      </button>
+    </div>
+    <input id="file" type="file" accept="video/*" class="hidden">
+    <div id="load" class="loader hidden"><span class="spin"></span><span id="loadtxt">…</span></div>
+    <div id="err" class="err hidden"></div>
+  </div>
+
+  <div class="stage" id="stage">
+    <video id="vid" playsinline muted></video>
+    <canvas id="cv"></canvas>
+    <div class="hud"><span id="hudL"></span><span id="hudR"></span></div>
+    <div class="progress"><i id="bar"></i></div>
+  </div>
+  <div id="camctl" class="inputs hidden" style="margin:12px 0">
+    <button class="btn primary" id="stopcam">Detener y analizar</button>
+  </div>
+
+  <div id="results"></div>`;
+
+  app.querySelector('.back').onclick=()=>{stopCamera();go('#inicio');};
+  const file=app.querySelector('#file');
+  app.querySelector('#pick').onclick=()=>file.click();
+  file.onchange=()=>{if(file.files[0])runFile(key,file.files[0]);};
+  app.querySelector('#cam').onclick=()=>runCamera(key);
+}
+
+/* ---- estado de ejecución ---- */
+let camStream=null, camLoop=null, camStore=null, camVideo=null;
+function showErr(msg){const e=app.querySelector('#err');if(e){e.textContent=msg;e.classList.remove('hidden');}}
+function setLoad(txt){const l=app.querySelector('#load');const t=app.querySelector('#loadtxt');
+  if(!l)return;if(txt){l.classList.remove('hidden');t.textContent=txt;}else l.classList.add('hidden');}
+
+async function runFile(key,fileObj){
+  try{
+    app.querySelector('#err').classList.add('hidden');
+    app.querySelector('#results').innerHTML='';
+    setLoad('Cargando motor de visión…');
+    await getLandmarker(setLoad);
+    const stage=app.querySelector('#stage');stage.classList.add('on');
+    const vid=app.querySelector('#vid'),cv=app.querySelector('#cv');
+    vid.src=URL.createObjectURL(fileObj);vid.muted=true;
+    await new Promise((res,rej)=>{vid.onloadedmetadata=res;vid.onerror=()=>rej(new Error('No se pudo leer el video.'));});
+    await vid.play().catch(()=>{}); vid.pause();
+    setLoad('Analizando postura cuadro a cuadro…');
+    const bar=app.querySelector('#bar'),hudR=app.querySelector('#hudR'),hudL=app.querySelector('#hudL');
+    hudL.textContent=ANALYSES[key].title;
+    const data=await processMedia({video:vid,mode:'file',maxSeconds:90,targetFps:15,
+      onFrame:(v,lm)=>drawPose(cv,v,lm,v.videoWidth/v.videoHeight),
+      onProgress:(p)=>{bar.style.width=(p*100).toFixed(1)+'%';hudR.textContent=Math.round(p*100)+'%';}});
+    bar.style.width='100%';hudR.textContent='Listo';
+    setLoad(false);
+    if(!data.frames.some(f=>f.lm)){showErr('No se detectó ninguna persona en el video. Revisa el encuadre y la iluminación.');return;}
+    const res=ANALYSES[key].run(data);
+    renderResults(key,res);
+  }catch(e){setLoad(false);showErr('Error: '+(e&&e.message?e.message:e));console.error(e);}
+}
+
+async function runCamera(key){
+  try{
+    app.querySelector('#err').classList.add('hidden');
+    app.querySelector('#results').innerHTML='';
+    setLoad('Cargando motor de visión…');
+    await getLandmarker(setLoad);
+    const stage=app.querySelector('#stage');stage.classList.add('on');
+    const vid=app.querySelector('#vid'),cv=app.querySelector('#cv');
+    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:720}},audio:false});
+    vid.srcObject=camStream;vid.muted=true;await vid.play();
+    setLoad(false);
+    app.querySelector('#camctl').classList.remove('hidden');
+    app.querySelector('#hudL').textContent='● Grabando';
+    const lm=await getLandmarker();
+    const aspect=vid.videoWidth/vid.videoHeight;
+    camStore={frames:[],aspect,W:vid.videoWidth,H:vid.videoHeight};camVideo=vid;
+    const t0=performance.now();let last=-1;
+    const loop=()=>{
+      if(!camStream)return;
+      const t=(performance.now()-t0)/1000;
+      const ts=Math.max(last+1,Math.round(t*1000));last=ts;
+      const r=lm.detectForVideo(vid,ts);
+      let one=null;
+      if(r&&r.landmarks&&r.landmarks.length)one=r.landmarks[0].map(p=>({x:p.x,y:p.y,z:p.z,v:p.visibility??1}));
+      camStore.frames.push({t,lm:one});
+      drawPose(cv,vid,one,aspect);
+      app.querySelector('#hudR').textContent=t.toFixed(1)+'s';
+      camLoop=requestAnimationFrame(loop);
+    };
+    camLoop=requestAnimationFrame(loop);
+    app.querySelector('#stopcam').onclick=()=>{
+      stopCamera();
+      if(!camStore.frames.some(f=>f.lm)){showErr('No se detectó ninguna persona.');return;}
+      const res=ANALYSES[key].run(camStore);renderResults(key,res);
+    };
+  }catch(e){setLoad(false);showErr('No se pudo abrir la cámara: '+(e&&e.message?e.message:e));}
+}
+function stopCamera(){
+  if(camLoop)cancelAnimationFrame(camLoop);camLoop=null;
+  if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null;}
+  const ctl=app.querySelector('#camctl');if(ctl)ctl.classList.add('hidden');
+  const hl=app.querySelector('#hudL');if(hl)hl.textContent='';
+}
+
+/* ---- resultados ---- */
+function renderResults(key,res){
+  const r=app.querySelector('#results');if(!r)return;
+  const accent=ANALYSES[key].accent||'';
+  let html='';
+  if(res.kind==='archery'){
+    const cls=res.score>=75?'good':res.score>=55?'mid':'low';
+    html+=`<div class="card ${accent}"><h4>Puntuación de técnica</h4>
+      <div class="score"><div class="ring ${cls}"><span>0</span></div>
+      <div><div style="font-size:14px;color:var(--muted)">Promedio sobre ${res.big[0].v} tiro(s)</div>
+      <div style="font-size:12.5px;color:var(--muted2);margin-top:4px">Combina estabilidad, brazo de arco, codo de cuerda y follow-through, con criterios de ${res.bow==='compound'?'compuesto':'recurvo'}.</div></div></div></div>`;
+  }
+  html+=`<div class="card ${accent}"><h4>Resultados</h4><div class="metrics">
+    ${res.big.map((m,i)=>`<div class="m${i===0&&res.kind!=='archery'?' wide':''}">
+      <div class="mv">${m.v}${m.u?` <small>${m.u}</small>`:''}</div><div class="ml">${m.l}</div></div>`).join('')}
+  </div></div>`;
+  if(res.table&&res.table.rows.length){
+    html+=`<div class="card ${accent}"><h4>Detalle</h4><table><thead><tr>${
+      res.table.head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${
+      res.table.rows.map(row=>`<tr>${row.map(c=>typeof c==='object'
+        ?`<td class="${c.cls}">${c.v}</td>`:`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+  if(res.feedback&&res.feedback.length){
+    html+=`<div class="card ${accent}"><h4>Recomendaciones</h4><ul class="fb">${
+      res.feedback.map(([k,t])=>fbItem(k,t)).join('')}</ul></div>`;
+  }
+  html+=`<div class="inputs"><button class="btn ghost" id="again">Analizar otro video</button></div>`;
+  r.innerHTML=html;
+  if(res.kind==='archery'){const ring=r.querySelector('.ring');if(ring)setTimeout(()=>scoreRing(ring,res.score),60);}
+  r.querySelector('#again').onclick=()=>{const f=app.querySelector('#file');f.value='';f.click();};
+  r.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+/* ============================================================================
+   ARQUERÍA: pantalla de entrenamiento en vivo + aprendizaje
+============================================================================ */
+const SCORES=['X','10','9','8','7','6','5','4','3','2','1','M'];
+let arch={stream:null,loop:null,bow:null,key:null,video:null,cv:null,aspect:1,
+  buf:[],hold:[],state:'idle',reset:true,anchorStart:0,await:false,t0:0,lastTs:-1,facing:'environment'};
+
+function bowOf(key){return key==='compound'?'compound':'recurve';}
+
+function renderArchery(key){
+  const A=ANALYSES[key];const bow=bowOf(key);const store=archLoad(bow);
+  const accent=A.accent||'';
+  const n=store.shots.length;
+  const avg=n?mean(store.shots.map(s=>scoreNum(s.score))):NaN;
+  const camOK=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+  app.innerHTML=`
+  <div class="topbar">
+    <button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>${A.title}</h2><p>${A.sub} · entrenamiento adaptativo</p></div>
+    <span class="pill">en el dispositivo</span>
+  </div>
+
+  <div class="card ${accent}">
+    <h4>Tu perfil</h4>
+    <div class="metrics">
+      <div class="m"><div class="mv">${n}</div><div class="ml">Tiros registrados</div></div>
+      <div class="m"><div class="mv">${isNum(avg)?avg.toFixed(1):'–'}</div><div class="ml">Puntaje medio</div></div>
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin-top:10px">La app aprende tu forma de disparar: registra cada tiro con su puntaje y compara el último contra tu media para mostrarte qué cambió.</div>
+    ${n?`<button class="btn ghost" id="reset" style="margin-top:12px">Reiniciar perfil</button>`:''}
+  </div>
+
+  <div class="card ${accent}">
+    <h4>Cómo grabar</h4>
+    <ul class="howto">
+      <li>Colócate <b>de perfil</b> a la cámara (de pie, celular en trípode a tu costado).</li>
+      <li>Que entren en cuadro: cara, ambos brazos y el arco.</li>
+      <li>Dispara y, al soltar, ingresa el puntaje que sacaste.</li>
+    </ul>
+    <div style="margin:14px 0 2px">
+      <div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted)">
+        <span>Sensibilidad de detección</span><b id="senslab" style="color:var(--acc)"></b></div>
+      <input id="sens" type="range" min="0" max="1" step="0.05" style="width:100%;accent-color:var(--acc)">
+      <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted2)">
+        <span>Baja (exige anclaje firme)</span><span>Alta (detecta más fácil)</span></div>
+    </div>
+    <div class="inputs" style="margin-top:12px">
+      <button class="btn primary" id="train" ${camOK?'':'disabled'}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+        ${camOK?'Entrenar con cámara':'Cámara no disponible'}
+      </button>
+      <button class="btn ghost" id="pick">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 15V3m0 0l-4 4m4-4l4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        Analizar un video
+      </button>
+    </div>
+    <input id="file" type="file" accept="video/*" class="hidden">
+    <div id="load" class="loader hidden"><span class="spin"></span><span id="loadtxt">…</span></div>
+    <div id="err" class="err hidden"></div>
+    ${camOK?'':'<div class="err" style="margin-top:10px">La cámara en vivo no está disponible aquí (p. ej. dentro de claude.ai). Ábrela desde la versión hospedada para entrenar en tiempo real, o usa “Analizar un video”.</div>'}
+  </div>
+
+  <div class="stage" id="stage">
+    <video id="vid" playsinline muted></video>
+    <canvas id="cv"></canvas>
+    <div class="hud"><span id="hudL"></span><span id="hudR"></span></div>
+    <div class="progress"><i id="bar"></i></div>
+  </div>
+  <div id="archstatus" class="hidden" style="text-align:center;font-size:14px;font-weight:650;margin:10px 0 2px"></div>
+  <div id="archlive" class="hidden" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:8px"></div>
+  <div id="camctl" class="inputs hidden" style="margin:10px 0">
+    <button class="btn ghost" id="flip">Cambiar cámara</button>
+    <button class="btn ghost" id="stop">Terminar sesión</button>
+  </div>
+  <div id="scorebox" class="hidden"></div>
+  <div id="archres"></div>`;
+
+  app.querySelector('.back').onclick=()=>{stopArch();go('#inicio');};
+  const reset=app.querySelector('#reset');
+  if(reset)reset.onclick=()=>{if(confirmReset()){archSave(bow,{shots:[]});renderArchery(key);}};
+  const file=app.querySelector('#file');
+  app.querySelector('#pick').onclick=()=>file.click();
+  file.onchange=()=>{if(file.files[0])runArcheryFile(key,file.files[0]);};
+  app.querySelector('#train').onclick=()=>archStartCamera(key);
+  const sens=app.querySelector('#sens'),senslab=app.querySelector('#senslab');
+  const paint=(v)=>{senslab.textContent=sensLabel(v)+' · '+Math.round(v*100)+'%';};
+  sens.value=getSens();paint(+sens.value);
+  sens.oninput=()=>{const v=+sens.value;setSens(v);arch.sens=v;paint(v);};
+  renderArchResults(bow,key);
+}
+function confirmReset(){ // sin diálogos nativos: borra directamente (acción local y reversible re-entrenando)
+  return true;
+}
+
+async function archStartCamera(key){
+  const bow=bowOf(key);
+  try{
+    app.querySelector('#err').classList.add('hidden');
+    setLoad('Cargando motor de visión…');
+    await getLandmarker(setLoad);
+    const stage=app.querySelector('#stage');stage.classList.add('on');
+    const vid=app.querySelector('#vid'),cv=app.querySelector('#cv');
+    arch.facing='environment';
+    await archOpenStream(vid);
+    setLoad(false);
+    app.querySelector('#camctl').classList.remove('hidden');
+    app.querySelector('#archstatus').classList.remove('hidden');
+    app.querySelector('#archlive').classList.remove('hidden');
+    app.querySelector('#flip').onclick=()=>archFlip(vid);
+    app.querySelector('#stop').onclick=()=>{stopArch();app.querySelector('#stage').classList.remove('on');
+      app.querySelector('#camctl').classList.add('hidden');app.querySelector('#archstatus').classList.add('hidden');
+      app.querySelector('#archlive').classList.add('hidden');};
+    Object.assign(arch,{bow,key,video:vid,cv,aspect:vid.videoWidth/vid.videoHeight,
+      buf:[],hold:[],state:'idle',reset:true,await:false,t0:performance.now(),lastTs:-1,sens:getSens()});
+    arch.loop=requestAnimationFrame(archLoop);
+  }catch(e){setLoad(false);showErr('No se pudo abrir la cámara: '+(e&&e.message?e.message:e));}
+}
+async function archOpenStream(vid){
+  if(arch.stream)arch.stream.getTracks().forEach(t=>t.stop());
+  arch.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:arch.facing,width:{ideal:960}},audio:false});
+  vid.srcObject=arch.stream;vid.muted=true;await vid.play();
+  const mir=arch.facing==='user'?'scaleX(-1)':'';
+  vid.style.transform=mir; app.querySelector('#cv').style.transform=mir;
+  arch.aspect=vid.videoWidth/vid.videoHeight;
+}
+async function archFlip(vid){arch.facing=arch.facing==='user'?'environment':'user';
+  try{await archOpenStream(vid);}catch(e){showErr('No se pudo cambiar de cámara.');}}
+
+function archLoop(){
+  if(!arch.stream)return;
+  const vid=arch.video, lm=_landmarker;
+  const t=(performance.now()-arch.t0)/1000;
+  const ts=Math.max(arch.lastTs+1,Math.round(t*1000));arch.lastTs=ts;
+  let one=null;
+  try{const r=lm.detectForVideo(vid,ts);
+    if(r&&r.landmarks&&r.landmarks.length)one=r.landmarks[0].map(p=>({x:p.x,y:p.y,z:p.z,v:p.visibility??1}));
+  }catch(e){}
+  drawArchOverlay(arch.cv,vid,one,arch.aspect);
+  if(one&&!arch.await)archStep({t,lm:one});
+  arch.loop=requestAnimationFrame(archLoop);
+}
+function archStep(f){
+  const a=arch.aspect;
+  const nose=P2(f,P.nose,a,0.3),l=P2(f,P.lwri,a,0.3),r=P2(f,P.rwri,a,0.3);
+  const ls=P2(f,P.lsho,a,0.3),rs=P2(f,P.rsho,a,0.3);
+  const status=app.querySelector('#archstatus');
+  if(!nose||!ls||!rs||(!l&&!r)){if(status)status.textContent='Colócate de perfil, con la cara y los brazos en cuadro';return;}
+  const sw=dist(ls,rs)||0.12;
+  const draw=(l&&r)?(dist(l,nose)<dist(r,nose)?l:r):(l||r);
+  const d=dist(draw,nose)/sw; const now=f.t;
+  const s=isNum(arch.sens)?arch.sens:0.5;
+  const anchorT=0.90+0.25*s, releaseT=anchorT+(0.30-0.12*s), resetT=releaseT+0.2, sustain=0.50-0.30*s;
+  if(arch.state==='idle'){
+    if(status){status.textContent=d<resetT?'Tensando…':'Listo para tensar';status.style.color='var(--muted)';}
+    if(d>resetT)arch.reset=true;
+    if(arch.reset&&d<anchorT){arch.state='anchoring';arch.anchorStart=now;arch.hold=[f];}
+  }else if(arch.state==='anchoring'){
+    if(d>releaseT){arch.state='idle';}
+    else{arch.hold.push(f);if(now-arch.anchorStart>sustain){arch.state='anchored';}}
+  }else if(arch.state==='anchored'){
+    arch.hold.push(f);
+    if(status){status.textContent='● Anclado — apunta';status.style.color='var(--acc2)';}
+    archLiveDev();
+    if(d>releaseT){arch.state='idle';arch.reset=false;archCapture();}
+  }
+}
+function archLiveDev(){
+  const store=archLoad(arch.bow);const el=app.querySelector('#archlive');if(!el)return;
+  if(store.shots.length<3){el.innerHTML='<span class="badge">Aprendiendo tu técnica…</span>';return;}
+  const win=arch.hold.slice(-10);const feat=extractArchFeatures(win,arch.aspect);
+  if(!feat.valid){el.innerHTML='';return;}
+  const ref=weightedRef(store.shots);const rows=compareToRef(feat,ref,store.shots).filter(x=>x.z>1.1).slice(0,2);
+  el.innerHTML=rows.length?rows.map(x=>`<span class="badge" style="border-color:${x.F.color};color:${x.F.color}">${x.F.label}: ${x.dir}</span>`).join('')
+    :'<span class="badge" style="border-color:var(--ok);color:var(--ok)">✓ como tus buenos tiros</span>';
+}
+function archCapture(){
+  const feat=extractArchFeatures(arch.hold,arch.aspect);
+  if(!feat.valid){const st=app.querySelector('#archstatus');if(st){st.textContent='Tiro no claro, repite el anclaje';}return;}
+  arch.await=true; arch.pending=feat;
+  const st=app.querySelector('#archstatus');if(st){st.textContent='¿Qué puntaje obtuviste?';st.style.color='var(--gold)';}
+  const box=app.querySelector('#scorebox');box.classList.remove('hidden');
+  box.innerHTML=`<div class="card ${arch.key==='compound'?'compound':''}"><h4>Puntaje del tiro</h4>
+    <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px">
+    ${SCORES.map(s=>`<button class="btn ghost scbtn" data-s="${s}" style="padding:12px 0;justify-content:center;font-weight:750">${s}</button>`).join('')}
+    </div><div style="font-size:11.5px;color:var(--muted2);margin-top:8px">X = diez central · M = fallo</div></div>`;
+  box.querySelectorAll('.scbtn').forEach(b=>b.onclick=()=>{
+    saveShot(arch.bow,feat,b.dataset.s);box.classList.add('hidden');box.innerHTML='';
+    arch.await=false;arch.reset=true;arch.state='idle';arch.hold=[];
+    renderArchResults(arch.bow,arch.key);
+    const el=app.querySelector('#archlive');if(el)el.innerHTML='';
+  });
+  box.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function saveShot(bow,feat,scoreLabel){
+  const store=archLoad(bow);
+  store.shots.push({f:feat.f,score:scoreLabel,drawLeft:feat.drawLeft,ts:Date.now()});
+  archSave(bow,store);
+}
+function stopArch(){
+  if(arch.loop)cancelAnimationFrame(arch.loop);arch.loop=null;
+  if(arch.stream){arch.stream.getTracks().forEach(t=>t.stop());arch.stream=null;}
+  arch.await=false;arch.state='idle';
+}
+
+// Panel de resultados / aprendizaje
+function renderArchResults(bow,key){
+  const el=app.querySelector('#archres');if(!el)return;
+  const store=archLoad(bow);const shots=store.shots;const accent=key==='compound'?'compound':'';
+  if(!shots.length){el.innerHTML=`<p class="note">Aún no hay tiros registrados. Entrena con la cámara o analiza un video para empezar a construir tu perfil.</p>`;return;}
+  const last=shots[shots.length-1];
+  const avg=mean(shots.map(s=>scoreNum(s.score)));
+  const best=Math.max(...shots.map(s=>scoreNum(s.score)));
+  let html='';
+  // Comparación del último tiro vs la media
+  if(shots.length>=2){
+    const ref=meanRef(shots.slice(0,-1));
+    const rows=compareToRef(last,ref,shots).slice(0,4);
+    html+=`<div class="card ${accent}"><h4>Último tiro (${last.score}) vs tu media</h4>
+      <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px">Qué cambió en este disparo respecto al promedio de los ${shots.length-1} anteriores:</p>
+      <ul class="fb">${rows.map(x=>`<li><span class="d" style="background:${x.F.color}"></span>
+        <span><b>${x.F.label}</b>: ${x.mag.toFixed(x.F.unit==='°'?0:1)}${x.F.unit} ${x.dir}</span></li>`).join('')}</ul></div>`;
+  } else {
+    html+=`<div class="card ${accent}"><h4>Primer tiro registrado (${last.score})</h4>
+      <p style="font-size:13px;color:var(--muted);margin:0">Registra varios tiros con su puntaje y la app empezará a mostrarte, en cada disparo, qué cambia respecto a tu media y qué te funciona mejor.</p></div>`;
+  }
+  // Lo que te funciona (correlaciones)
+  const cors=archCorrelations(shots).filter(c=>Math.abs(c.r)>=0.4).slice(0,3);
+  if(cors.length){
+    html+=`<div class="card ${accent}"><h4>Lo que sube tu puntaje</h4>
+      <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px">Según tus ${shots.length} tiros, tus mejores puntajes se asocian con:</p>
+      <ul class="fb">${cors.map(c=>`<li><span class="d" style="background:${c.F.color}"></span>
+        <span><b>${c.F.label}</b> ${c.r>0?c.F.pos:c.F.neg} <span class="badge">r=${c.r.toFixed(2)}</span></span></li>`).join('')}</ul></div>`;
+  }
+  // Estadísticas + tabla reciente
+  html+=`<div class="card ${accent}"><h4>Resumen</h4><div class="metrics">
+    <div class="m"><div class="mv">${shots.length}</div><div class="ml">Tiros</div></div>
+    <div class="m"><div class="mv">${avg.toFixed(1)}</div><div class="ml">Puntaje medio</div></div>
+    <div class="m"><div class="mv">${best===10?'X/10':best}</div><div class="ml">Mejor</div></div>
+    <div class="m"><div class="mv">${last.score}</div><div class="ml">Último</div></div>
+  </div></div>`;
+  const recent=shots.slice(-8).reverse();
+  html+=`<div class="card ${accent}"><h4>Tiros recientes</h4><table><thead><tr><th>#</th><th>Puntaje</th>
+    <th>Codo arco</th><th>Anclaje</th><th>Mano cuerda</th></tr></thead><tbody>${
+    recent.map((s,i)=>`<tr><td>${shots.length-i}</td><td>${s.score}</td>
+      <td>${isNum(s.f.bow_elbow)?Math.round(s.f.bow_elbow)+'°':'–'}</td>
+      <td>${isNum(s.f.anchor)?(s.f.anchor*SW_CM).toFixed(1):'–'}</td>
+      <td>${isNum(s.f.draw_back)?(s.f.draw_back*SW_CM).toFixed(1):'–'}</td></tr>`).join('')}</tbody></table>
+    <div style="font-size:11px;color:var(--muted2);margin-top:8px">Valores en cm aproximados (ancho de hombros ≈ ${SW_CM} cm) y grados; sirven para ver cambios relativos en tu propia técnica.</div></div>`;
+  el.innerHTML=html;
+}
+
+// Analizar un video de arquería: detecta tiros y permite puntuarlos.
+async function runArcheryFile(key,fileObj){
+  const bow=bowOf(key);
+  try{
+    app.querySelector('#err').classList.add('hidden');
+    setLoad('Cargando motor de visión…');await getLandmarker(setLoad);
+    const stage=app.querySelector('#stage');stage.classList.add('on');
+    const vid=app.querySelector('#vid'),cv=app.querySelector('#cv');vid.style.transform='';cv.style.transform='';
+    vid.srcObject=null;vid.src=URL.createObjectURL(fileObj);vid.muted=true;
+    await new Promise((res,rej)=>{vid.onloadedmetadata=res;vid.onerror=()=>rej(new Error('No se pudo leer el video.'));});
+    await vid.play().catch(()=>{});vid.pause();
+    setLoad('Analizando postura cuadro a cuadro…');
+    const bar=app.querySelector('#bar'),hudR=app.querySelector('#hudR');
+    const data=await processMedia({video:vid,mode:'file',maxSeconds:90,targetFps:15,
+      onFrame:(v,lm)=>drawArchOverlay(cv,v,lm,v.videoWidth/v.videoHeight),
+      onProgress:(p)=>{bar.style.width=(p*100).toFixed(1)+'%';hudR.textContent=Math.round(p*100)+'%';}});
+    bar.style.width='100%';hudR.textContent='Listo';setLoad(false);
+    if(!data.frames.some(f=>f.lm)){showErr('No se detectó ninguna persona en el video.');return;}
+    // detectar tiros con la señal de cercanía mano-cara
+    const shots=detectArcheryShots(data);
+    if(!shots.length){showErr('No se detectaron tiros en el video. Graba de perfil con el arco, la cara y los brazos en cuadro.');return;}
+    renderUploadShots(key,bow,data,shots);
+  }catch(e){setLoad(false);showErr('Error: '+(e&&e.message?e.message:e));console.error(e);}
+}
+function detectArcheryShots(data){
+  const {frames,aspect}=data;const t=frames.map(f=>f.t);
+  const nose=series(frames,aspect,P.nose);
+  const lw=series(frames,aspect,P.lwri),rw=series(frames,aspect,P.rwri);
+  const ls=series(frames,aspect,P.lsho),rs=series(frames,aspect,P.rsho);
+  const sw=median(frames.map((f,i)=>ls[i]&&rs[i]?dist(ls[i],rs[i]):NaN))||0.12;
+  let dl=0,c=0;for(let i=0;i<frames.length;i++)if(nose[i]&&lw[i]&&rw[i]){c++;dl+=dist(lw[i],nose[i])<dist(rw[i],nose[i])?1:0;}
+  const drawLeft=c?dl/c>0.5:true;const dw=drawLeft?lw:rw;
+  const d2=frames.map((f,i)=>dw[i]&&nose[i]?dist(dw[i],nose[i])/sw:NaN);
+  const maxD=percentile(d2,95);const close=d2.map(v=>isNum(v)?maxD-v:NaN);
+  const sm=smooth(close,3,3);const base=percentile(sm,15);const sig=sm.map(v=>v-base);
+  const amp=robustAmplitude(sig);const cyc=countReps(sig,amp,0.55,0.3);
+  return cyc.map(c=>{let anchor=c.peak;for(let i=c.valley;i<=c.peak;i++)if(isNum(sig[i])&&sig[i]>=0.9*sig[c.peak]){anchor=i;break;}
+    let rel=c.peak;for(let i=c.peak;i<Math.min(c.end,sig.length-1);i++)if(isNum(sig[i])&&sig[i]<0.6*sig[c.peak]){rel=i;break;}
+    return {anchor,rel,feat:extractArchFeatures(frames.slice(anchor,rel+1),aspect)};
+  }).filter(s=>s.feat.valid);
+}
+function renderUploadShots(key,bow,data,shots){
+  const el=app.querySelector('#archres');
+  let html=`<div class="card ${bow==='compound'?'compound':''}"><h4>${shots.length} tiro(s) detectado(s)</h4>
+    <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px">Ingresa el puntaje de cada tiro para sumarlos a tu perfil y que la app aprenda tu técnica.</p>
+    ${shots.map((s,i)=>`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+      <b style="min-width:54px">Tiro ${i+1}</b>
+      <select class="scsel" data-i="${i}" style="flex:1;min-width:90px;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px">
+        <option value="">Puntaje…</option>${SCORES.map(x=>`<option value="${x}">${x}</option>`).join('')}</select>
+      <span style="font-size:12px;color:var(--muted)">codo arco ${isNum(s.feat.f.bow_elbow)?Math.round(s.feat.f.bow_elbow)+'°':'–'}</span>
+    </div>`).join('')}
+    <button class="btn primary" id="savshots" style="margin-top:6px;justify-content:center">Guardar en mi perfil</button></div>`;
+  el.innerHTML=html;
+  el.querySelector('#savshots').onclick=()=>{
+    const store=archLoad(bow);let added=0;
+    el.querySelectorAll('.scsel').forEach(sel=>{const i=+sel.dataset.i;const v=sel.value;
+      if(v){store.shots.push({f:shots[i].feat.f,score:v,drawLeft:shots[i].feat.drawLeft,ts:Date.now()});added++;}});
+    if(!added){showErr('Selecciona el puntaje de al menos un tiro.');return;}
+    archSave(bow,store);app.querySelector('#stage').classList.remove('on');renderArchery(key);
+  };
+}
+
+/* ---- router ---- */
+function route(){
+  stopCamera();stopArch();
+  const h=location.hash.replace('#','')||'inicio';
+  if(h==='inicio'||!ANALYSES[h])renderHome();
+  else if(h==='recurve'||h==='compound')renderArchery(h);
+  else renderAnalysis(h);
+  window.scrollTo(0,0);
+}
+window.addEventListener('hashchange',route);
+route();
+</script>
+</body>
+</html>
