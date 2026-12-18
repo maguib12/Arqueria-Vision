@@ -359,19 +359,44 @@ function kp(frame,i,aspect){ // punto en unidades de alto (x escalada por aspect
 function kpv(frame,i,aspect,minv){ const p=frame&&frame.lm?frame.lm[i]:null;
   if(!p||p.v<(minv??0.35))return null;return [p.x*aspect,p.y];}
 
+// Espera a que el <video> tenga dimensiones reales (evita el error ROI=0 de MediaPipe).
+function waitVideoReady(video){
+  if(video.videoWidth>0 && video.videoHeight>0 && video.readyState>=2) return Promise.resolve();
+  return new Promise((res)=>{ let done=false;
+    const ok=()=>{ if(done)return; if(video.videoWidth>0 && video.videoHeight>0 && video.readyState>=2){done=true;cleanup();res();} };
+    const cleanup=()=>{ ['loadeddata','loadedmetadata','canplay','resize'].forEach(e=>video.removeEventListener(e,ok)); clearInterval(iv); clearTimeout(to); };
+    const iv=setInterval(ok,50); const to=setTimeout(()=>{done=true;cleanup();res();},5000);
+    ['loadeddata','loadedmetadata','canplay','resize'].forEach(e=>video.addEventListener(e,ok)); ok(); });
+}
+// Espera a que haya un cuadro realmente decodificado tras un salto (seek).
+function frameReady(video){
+  return new Promise((res)=>{
+    if(typeof video.requestVideoFrameCallback==='function'){ let d=false;
+      const t=setTimeout(()=>{ if(!d){d=true;res();} },300);
+      try{ video.requestVideoFrameCallback(()=>{ if(!d){d=true;clearTimeout(t);res();} }); }catch(e){ clearTimeout(t); res(); } }
+    else { requestAnimationFrame(()=>requestAnimationFrame(()=>res())); }
+  });
+}
+
 async function processMedia(opts){
   // opts: {video, mode:'file'|'camera', onFrame, onProgress, maxSeconds, targetFps}
   const lm=await getLandmarker();
   const video=opts.video;
-  const W=video.videoWidth, H=video.videoHeight, aspect=W/H;
+  await waitVideoReady(video);
+  let W=video.videoWidth, H=video.videoHeight, aspect=(W&&H)?W/H:1;
   const frames=[];
   const target=opts.targetFps||15;
   let lastTs=-1;
   const push=(t)=>{
+    // No analizar cuadros sin dimensiones: causaría "ROI width/height must be > 0".
+    if(!video.videoWidth || !video.videoHeight){ frames.push({t, lm:null}); opts.onFrame&&opts.onFrame(video,null,aspect); return null; }
+    if(video.videoWidth!==W || video.videoHeight!==H){ W=video.videoWidth; H=video.videoHeight; aspect=W/H; }
+    const ts=Math.max(lastTs+1, Math.round(t*1000)); lastTs=ts;
+    let res=null;
     const _t0=performance.now();
-    const res=lm.detectForVideo(video, Math.max(lastTs+1, Math.round(t*1000)));
+    try{ res=lm.detectForVideo(video, ts); }
+    catch(e){ console.warn('Cuadro omitido:', e&&e.message?e.message:e); frames.push({t, lm:null}); opts.onFrame&&opts.onFrame(video,null,aspect); return null; }
     try{ VISION.recordInfer(performance.now()-_t0); }catch(e){}
-    lastTs=Math.max(lastTs+1, Math.round(t*1000));
     let one=null;
     if(res && res.landmarks && res.landmarks.length){
       const a=res.landmarks[0], w=(res.worldLandmarks&&res.worldLandmarks[0])||null;
@@ -386,15 +411,15 @@ async function processMedia(opts){
   if(opts.mode==='camera'){
     return {frames, aspect, W, H, live:true, push, video};
   }
-  // modo archivo: recorrer por seeking
+  // modo archivo: recorrer por seeking, esperando el cuadro decodificado
   const dur=Math.min(video.duration||0, opts.maxSeconds||90);
   const dt=1/target;
   video.pause();
   const seek=(t)=>new Promise((res)=>{
-    let done=false;const on=()=>{if(done)return;done=true;video.removeEventListener('seeked',on);res();};
+    let done=false;const on=async()=>{if(done)return;done=true;video.removeEventListener('seeked',on);await frameReady(video);res();};
     video.addEventListener('seeked',on);
     try{video.currentTime=t;}catch(e){on();}
-    setTimeout(on,500);
+    setTimeout(on,700);
   });
   for(let t=0;t<=dur+1e-6;t+=dt){
     await seek(Math.min(t,dur));
@@ -906,8 +931,8 @@ function drawArchOverlay(canvas, video, lm, aspect){
   let drawLeft=true;
   if(nose&&l&&r)drawLeft=dist([l[0]/W,l[1]/H],[nose[0]/W,nose[1]/H])<dist([r[0]/W,r[1]/H],[nose[0]/W,nose[1]/H]);
   const dP=drawLeft?'l':'r',bP=drawLeft?'r':'l';
-  const Dw=g(P[dP+'wri']),De=g(P[dP+'elb']),Ds=g(P[dP+'sho']),Di=g(P[dP+'index']);
-  const Bw=g(P[bP+'wri']),Be=g(P[bP+'elb']),Bs=g(P[bP+'sho']);
+  const Dw=g(P[dP+'wri']),De=g(P[dP+'elb']),Ds=g(P[dP+'sho']),Di=g(P[dP+'index']),Dt=g(P[dP+'thumb']),Dp=g(P[dP+'pinky']);
+  const Bw=g(P[bP+'wri']),Be=g(P[bP+'elb']),Bs=g(P[bP+'sho']),Bi=g(P[bP+'index']),Bt=g(P[bP+'thumb']),Bp=g(P[bP+'pinky']);
   const le=g(P.leftEye),re=g(P.rightEye),mouth=g(drawLeft?P.mouthL:P.mouthR);
   const R=Math.max(5,W/90), LW=Math.max(3,W/160);
   const seg=(a,b,col)=>{if(!a||!b)return;ctx.strokeStyle=col;ctx.lineWidth=LW;ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();};
@@ -915,10 +940,14 @@ function drawArchOverlay(canvas, video, lm, aspect){
     ctx.beginPath();ctx.arc(p[0],p[1],rr||R,0,7);ctx.fill();ctx.stroke();};
   // NARANJA: brazo de arco
   seg(Bs,Be,'#fb923c');seg(Be,Bw,'#fb923c');dot(Be,'#fb923c');
-  // MAGENTA: empuñadura / muñeca de arco
+  // MAGENTA: empuñadura / muñeca de arco + dedos de la mano del arco
   dot(Bw,'#e879f9',R*1.2);
-  // AZUL: mano de cuerda y codo de cuerda (pull)
-  seg(De,Dw,'#38bdf8');dot(De,'#38bdf8');dot(Dw,'#38bdf8',R*1.2);if(Di)dot(Di,'#38bdf8',R*0.7);
+  if(Bi)dot(Bi,'#f0abfc',R*0.6); if(Bt)dot(Bt,'#f0abfc',R*0.6); if(Bp)dot(Bp,'#f0abfc',R*0.6);
+  if(Bi&&Bt){seg(Bw,Bi,'#f0abfc');seg(Bw,Bt,'#f0abfc');}
+  // AZUL: mano de cuerda, codo de cuerda (pull) + dedos del disparador
+  seg(De,Dw,'#38bdf8');dot(De,'#38bdf8');dot(Dw,'#38bdf8',R*1.2);
+  if(Di)dot(Di,'#7dd3fc',R*0.6); if(Dt)dot(Dt,'#7dd3fc',R*0.6); if(Dp)dot(Dp,'#7dd3fc',R*0.6);
+  if(Di)seg(Dw,Di,'#7dd3fc'); if(Dt)seg(Dw,Dt,'#7dd3fc');
   // ROJO: encare de la cuerda (mano a la cara)
   if(Dw&&mouth){seg(Dw,mouth,'#f87171');dot(mouth,'#f87171',R*0.8);}
   // AMARILLO: ojos + línea de alineación (peep)
@@ -956,10 +985,19 @@ function idbGet(db,store,key){return new Promise((res,rej)=>{const rq=db.transac
 function idbPut(db,store,val){return new Promise((res,rej)=>{const t=db.transaction(store,'readwrite');t.objectStore(store).put(val);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
 function idbDel(db,store,key){return new Promise((res,rej)=>{const t=db.transaction(store,'readwrite');t.objectStore(store).delete(key);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
 
-function readLegacyLS(){ // lee los datos de la versión anterior (no los borra)
+function readLegacyLS(){ // formato muy antiguo: tiros globales por arco (no los borra)
   const legacy={}; ['recurve','compound'].forEach(b=>{try{const d=JSON.parse(localStorage.getItem('av_arch_'+b));if(d&&Array.isArray(d.shots)&&d.shots.length)legacy[b]=d;}catch(e){}});
   const sv=parseFloat(localStorage.getItem('av_arch_sens'));
   return {legacy, sens:isNum(sv)?clamp(sv,0,1):0.5};
+}
+function readLegacyProfiles(){ // formato "main": av_athletes + av_arch_<id>_<bow> (no los borra)
+  let aths=[]; try{aths=JSON.parse(localStorage.getItem('av_athletes'))||[];}catch(e){}
+  const out=[];
+  for(const a of (Array.isArray(aths)?aths:[])){ if(!a||!a.id)continue;
+    const shots={}; for(const b of ['recurve','compound']){ try{const d=JSON.parse(localStorage.getItem('av_arch_'+a.id+'_'+b)); if(d&&Array.isArray(d.shots)&&d.shots.length)shots[b]=d.shots;}catch(e){} }
+    out.push({srcId:a.id, name:a.name||'Arquero', bow:(a.modality==='recurve'||a.modality==='compound')?a.modality:'ambos',
+      hand:a.hand||undefined, level:a.level||undefined, notes:a.notes||undefined, created:a.created||Date.now(), shots}); }
+  return {profiles:out, activeSrc:localStorage.getItem('av_active_athlete')||''};
 }
 
 const AV={
@@ -985,19 +1023,34 @@ const AV={
     this.ready=true;
   },
   _loadFallback(){ // sin IndexedDB: trabaja solo en memoria desde localStorage
-    const {legacy,sens}=readLegacyLS(); this.sens=sens;
-    if(Object.keys(legacy).length){ const id=uid();
+    const {legacy,sens}=readLegacyLS(); const {profiles,activeSrc}=readLegacyProfiles(); this.sens=sens;
+    const src2new={};
+    for(const pr of profiles){ const id=uid(); src2new[pr.srcId]=id;
+      this.athletes.push({id,name:pr.name,bow:pr.bow,hand:pr.hand,level:pr.level,notes:pr.notes,created:pr.created,updated:Date.now()});
+      for(const b in pr.shots)this.archery[id+'__'+b]={shots:pr.shots[b]}; }
+    if(!profiles.length && Object.keys(legacy).length){ const id=uid();
       this.athletes=[{id,name:'Perfil inicial',bow:'ambos',created:Date.now(),updated:Date.now()}];
-      this.activeId=id; for(const b in legacy)this.archery[id+'__'+b]={shots:legacy[b].shots}; }
+      for(const b in legacy)this.archery[id+'__'+b]={shots:legacy[b].shots}; this.activeId=id; }
+    if(!this.activeId) this.activeId=(activeSrc&&src2new[activeSrc])||this.athletes[0]&&this.athletes[0].id||null;
   },
   async _migrate(){ // una sola vez: localStorage -> IndexedDB, sin borrar el original
-    const {legacy,sens}=readLegacyLS(); let activeId=null;
-    if(Object.keys(legacy).length){
+    const {legacy,sens}=readLegacyLS(); const {profiles,activeSrc}=readLegacyProfiles();
+    let activeId=null; const src2new={};
+    // 1) arqueros de la versión "main" (av_athletes)
+    for(const pr of profiles){ const id=uid(); src2new[pr.srcId]=id;
+      await idbPut(this.db,'athletes',{id,name:pr.name,bow:pr.bow,hand:pr.hand,level:pr.level,notes:pr.notes,
+        created:pr.created,updated:Date.now()});
+      for(const b in pr.shots) await idbPut(this.db,'archery',{key:id+'__'+b,shots:pr.shots[b]});
+    }
+    if(activeSrc && src2new[activeSrc]) activeId=src2new[activeSrc];
+    // 2) formato muy antiguo global (solo si no había arqueros)
+    if(!profiles.length && Object.keys(legacy).length){
       const id=uid(); activeId=id;
       await idbPut(this.db,'athletes',{id,name:'Perfil inicial',bow:'ambos',
         notes:'Datos migrados de la versión anterior.',created:Date.now(),updated:Date.now()});
       for(const b in legacy) await idbPut(this.db,'archery',{key:id+'__'+b,shots:legacy[b].shots});
     }
+    if(!activeId && profiles.length) activeId=src2new[profiles[0].srcId];
     await idbPut(this.db,'meta',{k:'app',migrated:true,migratedAt:Date.now(),activeId,sens});
   },
   async _saveMeta(){ if(!this.db)return; try{ const m=await idbGet(this.db,'meta','app')||{k:'app',migrated:true};
@@ -1270,14 +1323,17 @@ async function runCamera(key){
     app.querySelector('#camctl').classList.remove('hidden');
     app.querySelector('#hudL').textContent='● Grabando';
     const lm=await getLandmarker();
-    const aspect=vid.videoWidth/vid.videoHeight;
+    await waitVideoReady(vid);
+    let aspect=(vid.videoWidth&&vid.videoHeight)?vid.videoWidth/vid.videoHeight:1;
     camStore={frames:[],aspect,W:vid.videoWidth,H:vid.videoHeight};camVideo=vid;
     const t0=performance.now();let last=-1;
     const loop=()=>{
       if(!camStream)return;
+      if(!vid.videoWidth||!vid.videoHeight){camLoop=requestAnimationFrame(loop);return;}
+      aspect=vid.videoWidth/vid.videoHeight;camStore.aspect=aspect;
       const t=(performance.now()-t0)/1000;
       const ts=Math.max(last+1,Math.round(t*1000));last=ts;
-      const r=lm.detectForVideo(vid,ts);
+      let r=null; try{ r=lm.detectForVideo(vid,ts); }catch(e){ camLoop=requestAnimationFrame(loop); return; }
       let one=null;
       if(r&&r.landmarks&&r.landmarks.length)one=r.landmarks[0].map(p=>({x:p.x,y:p.y,z:p.z,v:p.visibility??1}));
       camStore.frames.push({t,lm:one});
@@ -1446,6 +1502,7 @@ async function archStartCamera(key){
     const vid=app.querySelector('#vid'),cv=app.querySelector('#cv');
     arch.facing='environment';
     await archOpenStream(vid);
+    await waitVideoReady(vid);
     setLoad(false);
     app.querySelector('#camctl').classList.remove('hidden');
     app.querySelector('#archstatus').classList.remove('hidden');
@@ -1474,6 +1531,8 @@ async function archFlip(vid){arch.facing=arch.facing==='user'?'environment':'use
 function archLoop(){
   if(!arch.stream)return;
   const vid=arch.video, lm=_landmarker;
+  if(!vid.videoWidth||!vid.videoHeight){arch.loop=requestAnimationFrame(archLoop);return;}
+  if(vid.videoWidth&&vid.videoHeight)arch.aspect=vid.videoWidth/vid.videoHeight;
   const t=(performance.now()-arch.t0)/1000;
   const ts=Math.max(arch.lastTs+1,Math.round(t*1000));arch.lastTs=ts;
   let one=null;
