@@ -172,9 +172,44 @@ Verificado con Chromium headless (Playwright) sirviendo por HTTP local — 21/21
   diferentes). Probado: sesiones idénticas → distancia 0; distintas → mayor.
 - Acceso: tarjeta «Aprendizaje» en la pantalla de inicio.
 
+## Entregable 7 — Estructura de visión artificial y biomecánica
+
+**Fases cubiertas:** 5-6 (estructura técnica; la activación de modelos queda
+documentada).
+
+### Cambios
+- `index.html` — módulo de visión (capacidades, registro de motores, interfaz de
+  detección del arco, reconocedor de fases heurístico, medición de FPS) y pantalla
+  `#vision`.
+- `docs/VISION.md` — **nuevo**: arquitectura, ruta de integración, protocolo de
+  evaluación, datos/licencias y qué falta para activar cada pieza.
+
+### Qué quedó operativo (probado — 9/9 checks)
+- **Capacidades del dispositivo**: detección de WebGPU, WebGL, WASM, SIMD, núcleos
+  y memoria (decide qué modelos puede ejecutar el teléfono).
+- **Registro de motores de pose**: MediaPipe (lite) activo y por defecto; MoveNet,
+  RTMPose, ViTPose, WholeBody y MediaPipe full declarados con su backend y estado,
+  **sin benchmarks inventados** (protocolo de medición en `docs/VISION.md`).
+- **FPS de inferencia** real medido durante el análisis.
+- **Interfaz de detección de componentes del arco** (arco, cuerda, flecha, visor,
+  clicker, disparador, manos, anclaje): los modelos de pose no los detectan; queda
+  la interfaz lista para un detector YOLO→ONNX (no cargado).
+- **Reconocedor de fases** del tiro: línea base **heurística** (preparación,
+  apertura, anclaje/expansión o apuntado, suelta, follow-through) con la misma
+  firma que un futuro modelo temporal (Bi-GRU/TCN/Transformer). Demostración
+  verificable en la pantalla.
+- Pantalla `#vision` (tarjeta «Visión artificial» en inicio) con todo lo anterior.
+
+### Qué falta (documentado)
+- Binarios de modelos (ONNX/TF.js) y adaptadores de keypoints; dataset etiquetado
+  y pesos para el detector del arco; captura/almacenamiento de secuencias por
+  cuadro y datos etiquetados para el modelo temporal; ejecutar el protocolo de
+  evaluación en dispositivos reales. (Requiere modelos/datos no entrenables en
+  este entorno.)
+
 ## Pendiente (próximas fases)
-- Fase 5–6: detección de componentes del arco (YOLO), modelos de pose adicionales
-  y reconocimiento temporal de fases.
+- Activar los modelos de visión descritos en `docs/VISION.md` (requiere binarios,
+  datasets y medición en dispositivo).
 - Nota: el nombre visible de marca se mantuvo como «ArqueryVision» para no alterar
   la identidad; si quieres «Arquería Visión» en el manifest/encabezado es un
   cambio menor aparte.

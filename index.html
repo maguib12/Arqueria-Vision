@@ -368,7 +368,9 @@ async function processMedia(opts){
   const target=opts.targetFps||15;
   let lastTs=-1;
   const push=(t)=>{
+    const _t0=performance.now();
     const res=lm.detectForVideo(video, Math.max(lastTs+1, Math.round(t*1000)));
+    try{ VISION.recordInfer(performance.now()-_t0); }catch(e){}
     lastTs=Math.max(lastTs+1, Math.round(t*1000));
     let one=null;
     if(res && res.landmarks && res.landmarks.length){
@@ -1135,6 +1137,10 @@ function renderHome(){
     <div class="tile" data-go="arqueros">
       <div class="ti">${ICONS.pull}</div>
       <div><b>Mis arqueros</b><small>Gestiona tus deportistas</small></div>
+    </div>
+    <div class="tile" data-go="vision">
+      <div class="ti">${ICONS.target}</div>
+      <div><b>Visión artificial</b><small>Motores y capacidades</small></div>
     </div>
   </div>
 
@@ -2452,6 +2458,119 @@ function renderAprendizaje(){
 }
 
 /* ============================================================================
+   VISIÓN ARTIFICIAL — arquitectura ampliable (Fases 5-6)
+   Motor actual: MediaPipe Pose Landmarker (lite), que se conserva como opción
+   ligera y por defecto. Aquí se deja la ESTRUCTURA para añadir, sin romper nada:
+   - detección de capacidades del dispositivo (WebGPU/WebGL/WASM/SIMD),
+   - un registro de motores de pose (otros modelos quedan declarados, no activos),
+   - una interfaz de detección de componentes del arco (requiere modelo YOLO/ONNX),
+   - un reconocedor de fases del tiro (línea base heurística; interfaz lista para
+     un modelo temporal Bi-GRU/TCN/Transformer).
+   No se incluyen benchmarks: deben medirse en dispositivo (ver docs/VISION.md).
+============================================================================ */
+function visionCaps(){
+  const c={ webgpu:!!(navigator.gpu), webgl:false, wasm:(typeof WebAssembly==='object'),
+    wasmSimd:false, cores:navigator.hardwareConcurrency||null, mem:navigator.deviceMemory||null };
+  try{ const cv=document.createElement('canvas'); c.webgl=!!(cv.getContext('webgl2')||cv.getContext('webgl')); }catch(e){}
+  try{ c.wasmSimd=WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11])); }catch(e){ c.wasmSimd=false; }
+  return c;
+}
+const VISION={
+  active:'mediapipe-lite', lastMs:NaN, lastFps:NaN,
+  recordInfer(ms){ if(!isNum(ms)||ms<=0)return; this.lastMs=isNum(this.lastMs)?this.lastMs*0.8+ms*0.2:ms; this.lastFps=1000/this.lastMs; },
+  engines:[
+    {id:'mediapipe-lite',name:'MediaPipe Pose Landmarker (lite)',status:'activo',backend:'WASM + GPU (WebGL)',note:'Motor actual: ligero y compatible en móvil.'},
+    {id:'mediapipe-full',name:'MediaPipe Pose Landmarker (full/heavy)',status:'planeado',backend:'WASM + GPU',note:'Más preciso; medir FPS en móvil antes de activar.'},
+    {id:'movenet',name:'MoveNet Thunder (TF.js)',status:'planeado',backend:'WebGL / WebGPU',note:'Alternativa ligera para comparar con el actual.'},
+    {id:'rtmpose',name:'RTMPose',status:'investigación',backend:'ONNX Runtime Web (WebGPU/WASM)',note:'Alta precisión; requiere exportar a ONNX y medir en dispositivo.'},
+    {id:'vitpose',name:'ViTPose',status:'investigación',backend:'ONNX Runtime Web (WebGPU)',note:'Pesado; probablemente solo gama alta.'},
+    {id:'wholebody',name:'WholeBody (133 keypoints)',status:'investigación',backend:'ONNX / WebGPU',note:'Incluye manos y cara; útil para anclaje/encare.'},
+  ],
+};
+const BOW_COMPONENTS=['arco','cuerda','flecha','visor','clicker','disparador','manos','referencias de anclaje'];
+// Interfaz de detección de componentes del arco. Los modelos de pose humana NO
+// detectan estos elementos: requiere un detector propio (p. ej. YOLO exportado a
+// ONNX). Por defecto no está disponible hasta cargar un modelo.
+const bowDetector={ available:false, modelId:null,
+  async detect(/*frame*/){ return null; } };
+// Reconocedor de fases (línea base heurística sobre la señal de cercanía mano-cara).
+// Un modelo temporal (Bi-GRU/TCN/Transformer) puede sustituir esta función
+// respetando la misma firma: (sig, {bow,fps}) -> [{phase,from,to}].
+function recognizePhases(sig,opts){
+  opts=opts||{}; const bow=opts.bow||'recurve';
+  const fin=sig.filter(isNum); if(fin.length<4)return [];
+  const base=percentile(sig,15); const s=sig.map(v=>isNum(v)?v-base:0);
+  const amp=Math.max(...s); if(amp<=0)return [];
+  let peak=0; for(let i=1;i<s.length;i++)if(s[i]>s[peak])peak=i;
+  const up=(from,to,th)=>{ for(let i=from;i<=to;i++)if(s[i]>=th)return i; return to; };
+  const dn=(from,to,th)=>{ for(let i=from;i<=to;i++)if(s[i]<=th)return i; return to; };
+  const onset=up(0,peak,0.3*amp), anchorStart=up(onset,peak,0.85*amp);
+  const release=dn(peak,s.length-1,0.5*amp), ftEnd=dn(release,s.length-1,0.2*amp);
+  const segs=[]; const add=(phase,from,to)=>{ if(to>from)segs.push({phase,from,to}); };
+  add('preparación',0,onset);
+  add('apertura',onset,anchorStart);
+  add(bow==='compound'?'apuntado / anclaje':'anclaje / expansión',anchorStart,release);
+  add('suelta',release,ftEnd);
+  add('follow-through',ftEnd,s.length-1);
+  return segs;
+}
+function demoPhaseSignal(){ const a=[]; for(let i=0;i<60;i++){ let v;
+  if(i<10)v=0.1; else if(i<25)v=0.1+0.9*((i-10)/15); else if(i<40)v=1.0;
+  else if(i<45)v=1.0-((i-40)/5)*0.9; else v=0.1; a.push(v); } return a; }
+
+function renderVision(){
+  const caps=visionCaps(); const yn=(b)=>b?'<span style="color:var(--ok)">sí</span>':'<span style="color:var(--muted2)">no</span>';
+  const stCol={activo:'var(--ok)',planeado:'var(--acc)',investigación:'var(--muted2)'};
+  const demo=recognizePhases(demoPhaseSignal(),{bow:'recurve'});
+  app.innerHTML=`
+  <div class="topbar"><button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>Visión artificial</h2><p>Arquitectura y capacidades · avanzado</p></div></div>
+
+  <div class="card"><h4>Motor actual</h4>
+    <div class="metrics">
+      <div class="m wide"><div class="mv" style="font-size:16px">MediaPipe Pose (lite)</div><div class="ml">Se conserva como motor por defecto</div></div>
+      <div class="m"><div class="mv">${isNum(VISION.lastFps)?VISION.lastFps.toFixed(0):'–'}</div><div class="ml">FPS de inferencia (último uso)</div></div>
+      <div class="m"><div class="mv">33</div><div class="ml">Keypoints (pose)</div></div>
+    </div></div>
+
+  <div class="card"><h4>Capacidades del dispositivo</h4>
+    <table><tbody>
+      <tr><td>WebGPU</td><td style="text-align:right">${yn(caps.webgpu)}</td></tr>
+      <tr><td>WebGL</td><td style="text-align:right">${yn(caps.webgl)}</td></tr>
+      <tr><td>WebAssembly</td><td style="text-align:right">${yn(caps.wasm)}</td></tr>
+      <tr><td>WASM SIMD</td><td style="text-align:right">${yn(caps.wasmSimd)}</td></tr>
+      <tr><td>Núcleos CPU</td><td style="text-align:right">${caps.cores||'—'}</td></tr>
+      <tr><td>Memoria (GB aprox.)</td><td style="text-align:right">${caps.mem||'—'}</td></tr>
+    </tbody></table>
+    <p style="font-size:11px;color:var(--muted2);margin-top:8px">Determina qué modelos puede ejecutar este teléfono (ONNX Runtime Web usa WebGPU y, si no, WASM).</p></div>
+
+  <div class="card"><h4>Motores de pose (evaluación)</h4>
+    <table><thead><tr><th>Modelo</th><th>Backend</th><th>Estado</th></tr></thead><tbody>
+      ${VISION.engines.map(e=>`<tr><td>${e.name}</td><td>${e.backend}</td><td style="text-align:right;color:${stCol[e.status]||'var(--muted)'}">${e.status}</td></tr>`).join('')}
+    </tbody></table>
+    <p style="font-size:11px;color:var(--muted2);margin-top:8px">Sin benchmarks inventados: cada candidato debe medirse en dispositivo (precisión vs FPS) frente al motor actual. Protocolo en docs/VISION.md.</p></div>
+
+  <div class="card"><h4>Detección de componentes del arco</h4>
+    <p class="howto">Los modelos de pose humana no detectan el equipo. Interfaz lista; requiere un detector propio (p. ej. YOLO → ONNX). Estado: <b style="color:var(--muted2)">no cargado</b>.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${BOW_COMPONENTS.map(c=>`<span class="badge">${c}</span>`).join('')}</div></div>
+
+  <div class="card"><h4>Reconocimiento de fases (demostración)</h4>
+    <p class="howto">Línea base heurística sobre la señal de cercanía mano-cara (interfaz lista para un modelo temporal Bi-GRU/TCN/Transformer). Fases detectadas en una señal de ejemplo:</p>
+    <ul class="fb" style="margin-top:8px">${demo.map(seg=>`<li><span class="d info"></span><span><b>${seg.phase}</b> — cuadros ${seg.from}–${seg.to}</span></li>`).join('')}</ul></div>
+
+  <div class="card"><h4>Referencias</h4>
+    <ul class="howto" style="padding-left:18px">
+      <li>MMPose — github.com/open-mmlab/mmpose</li>
+      <li>ViTPose — github.com/ViTAE-Transformer/ViTPose</li>
+      <li>RTMPose (dentro de MMPose)</li>
+      <li>ONNX Runtime Web / WebGPU para inferencia en el navegador</li>
+      <li>Coaching automatizado de arquería (AAV / SEMA) — mdpi.com/2078-2489/17/5/511</li>
+    </ul>
+    <p style="font-size:11px;color:var(--muted2);margin-top:4px">Detalles de integración, protocolo de evaluación y licencias: docs/VISION.md.</p></div>`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+}
+
+/* ============================================================================
    PWA — instalación, Service Worker y avisos de actualización
 ============================================================================ */
 let deferredInstall=null;
@@ -2489,6 +2608,7 @@ function route(){
   else if(h==='historial')renderHistorial();
   else if(h==='recos')renderRecos();
   else if(h==='aprendizaje')renderAprendizaje();
+  else if(h==='vision')renderVision();
   else if(h==='pros')renderPros();
   else if(h==='recurve'||h==='compound')renderArchery(h);
   else if(h==='inicio'||!ANALYSES[h])renderHome();
