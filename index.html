@@ -1124,6 +1124,10 @@ function renderHome(){
       <div class="ti">${ICONS.target}</div>
       <div><b>Historial</b><small>Sesiones, evolución e informes</small></div>
     </div>
+    <div class="tile" data-go="aprendizaje">
+      <div class="ti">${ICONS.run}</div>
+      <div><b>Aprendizaje</b><small>Patrón técnico y tendencias</small></div>
+    </div>
     <div class="tile" data-go="pros">
       <div class="ti">${ICONS.bow}</div>
       <div><b>Profesionales</b><small>Biblioteca de referencia</small></div>
@@ -2305,6 +2309,149 @@ function renderProForm(p){
 }
 
 /* ============================================================================
+   PERFIL DE APRENDIZAJE INDIVIDUAL (Fase 7)
+   Tres conjuntos (mejores tiros / patrón habitual / patrones a mejorar),
+   estadística robusta (mediana, media, desviación, variabilidad), tendencias
+   temporales y DTW para similitud entre sesiones. El patrón ideal se construye
+   con muchos tiros (ponderado por puntaje²), no cambia por un solo disparo.
+============================================================================ */
+function dtw(a,b,dist){ // a,b: arrays de puntos; devuelve distancia normalizada
+  const n=a.length,m=b.length; if(!n||!m)return Infinity;
+  let prev=new Array(m+1).fill(Infinity); prev[0]=0;
+  for(let i=1;i<=n;i++){ const cur=new Array(m+1).fill(Infinity);
+    for(let j=1;j<=m;j++){ const c=dist(a[i-1],b[j-1]);
+      cur[j]=c+Math.min(prev[j],cur[j-1],prev[j-1]); }
+    prev=cur; }
+  return prev[m]/(n+m);
+}
+function learningValid(id){
+  const shots=allShots(id).filter(s=>s.f);
+  return shots.filter(s=>{let c=0;for(const F of ARCH_FEATS)if(isNum(s.f[F.k]))c++;return c>=5;});
+}
+function featStats(valid){ const out={};
+  for(const F of ARCH_FEATS){ const vals=valid.map(s=>s.f[F.k]).filter(isNum);
+    if(vals.length){ const m=mean(vals),sd=std(vals);
+      out[F.k]={median:median(vals),mean:m,std:sd,cv:sd/(F.unit==='°'?(Math.abs(m)||1):(Math.abs(m)||0.1)),n:vals.length}; } }
+  return out;
+}
+// Secuencias por sesión para DTW: cada tiro => vector z-normalizado de características.
+function zContext(valid){ const z={};
+  for(const F of ARCH_FEATS){ const vals=valid.map(s=>s.f[F.k]).filter(isNum);
+    z[F.k]={m:mean(vals),s:std(vals)||1e-9}; } return z; }
+function shotVector(s,z){ return ARCH_FEATS.map(F=>isNum(s.f[F.k])?(s.f[F.k]-z[F.k].m)/z[F.k].s:0); }
+function vecDist(a,b){ let s=0; for(let i=0;i<a.length;i++){const d=a[i]-b[i];s+=d*d;} return Math.sqrt(s); }
+function sessionSimilarity(id,aId,bId){
+  const valid=learningValid(id); if(valid.length<2)return null;
+  const z=zContext(valid); const sess=sessionsOf(id);
+  const A=sess.find(s=>s.id===aId), B=sess.find(s=>s.id===bId); if(!A||!B)return null;
+  const seqA=A.shots.filter(s=>s.f).map(s=>shotVector(s,z));
+  const seqB=B.shots.filter(s=>s.f).map(s=>shotVector(s,z));
+  if(!seqA.length||!seqB.length)return null;
+  return dtw(seqA,seqB,vecDist);
+}
+function buildLearning(id){
+  const valid=learningValid(id);
+  if(valid.length<5) return {ok:false, have:valid.length, need:5};
+  const a=athleteById(id); const mb=modalityOf(a,valid);
+  const good=weightedRef(valid), habit=meanRef(valid), stats=featStats(valid);
+  const W=BOW_WEIGHTS[mb]||{};
+  // Mejores tiros: por puntaje y luego menor desviación respecto a "buenos tiros"
+  const dev=(s)=>{let d=0,c=0;for(const F of ARCH_FEATS){const v=s.f[F.k],g=good[F.k],sd=stats[F.k]&&stats[F.k].std;
+    if(isNum(v)&&isNum(g)&&sd>1e-9){d+=Math.abs(v-g)/sd;c++;}}return c?d/c:9;};
+  const best=valid.slice().sort((x,y)=>scoreNum(y.score)-scoreNum(x.score)||dev(x)-dev(y)).slice(0,5);
+  // Patrones a mejorar: drift desde buenos tiros + variabilidad, ponderado por modalidad
+  const needs=[];
+  for(const F of ARCH_FEATS){ const st=stats[F.k]; if(!st)continue;
+    const drift=(isNum(good[F.k])&&isNum(habit[F.k])&&st.std>1e-9)?Math.abs(habit[F.k]-good[F.k])/st.std:0;
+    const score=(drift+Math.min(st.cv,2)*0.5)*(W[F.k]||1);
+    needs.push({F,st,drift,score,good:good[F.k],habit:habit[F.k]}); }
+  needs.sort((x,y)=>y.score-x.score);
+  // Tendencias temporales por característica clave
+  const trends=needs.slice(0,3).map(nd=>({F:nd.F, text:learnTrend(valid,nd.F.k,good[nd.F.k])}));
+  // Confianza del modelo: nº de tiros + consistencia media
+  const avgCv=mean(ARCH_FEATS.map(F=>stats[F.k]&&stats[F.k].cv).filter(isNum));
+  const nConf=clamp((valid.length-5)/25,0,1), consConf=clamp(1-Math.min(avgCv||0,1),0,1);
+  const conf=Math.round(clamp(0.3+0.4*nConf+0.3*consConf,0,1)*100);
+  return {ok:true, nShots:valid.length, modality:mb, best, habit, good, stats, needs, trends,
+    confidence:conf, confLabel:conf>=70?'Alta':conf>=45?'Media':'Baja', sessions:sessionsOf(id)};
+}
+function learnTrend(valid,k,goodV){
+  const sh=valid.filter(s=>isNum(s.f[k])); if(sh.length<6)return 'Pocos datos para evaluar la evolución.';
+  const third=Math.max(2,Math.floor(sh.length/3));
+  const early=mean(sh.slice(0,third).map(s=>s.f[k])), late=mean(sh.slice(-third).map(s=>s.f[k]));
+  const sdv=std(sh.map(s=>s.f[k]))||1e-9;
+  if(isNum(goodV)){ const de=Math.abs(early-goodV), dl=Math.abs(late-goodV);
+    if(Math.abs(dl-de)/sdv<0.3) return 'Estable respecto a tus mejores tiros.';
+    return dl<de?'Acercándose a tus mejores tiros. 👍':'Alejándose de tus mejores tiros.'; }
+  return Math.abs((late-early)/sdv)<0.3?'Estable en el tiempo.':'Cambiando entre tus primeros y últimos tiros.';
+}
+function renderAprendizaje(){
+  const a=activeAthlete();
+  if(!a){ app.innerHTML=`<div class="topbar"><button class="back">‹</button><div class="tt"><h2>Aprendizaje</h2><p>Sin arquero</p></div></div>
+    <div class="card"><h4>Elige un arquero</h4><button class="btn primary" id="toarq" style="justify-content:center;margin-top:10px">Ir a «Mis arqueros»</button></div>`;
+    app.querySelector('.back').onclick=()=>go('#inicio'); app.querySelector('#toarq').onclick=()=>go('#arqueros'); return; }
+  const L=buildLearning(a.id);
+  let body;
+  if(!L.ok){ body=`<div class="card"><h4>Aún está aprendiendo</h4>
+    <p class="howto">Necesito al menos ${L.need} tiros con buena detección para construir el perfil. Llevas <b>${L.have}</b>.</p></div>`; }
+  else {
+    const confC=L.confLabel==='Alta'?'var(--ok)':L.confLabel==='Media'?'var(--warn)':'var(--bad)';
+    const statRow=(nd)=>{const st=nd.st,F=nd.F;return `<tr><td>${F.label}</td>
+      <td>${fmtFeat(st.median,F)}</td><td>${fmtFeat(st.mean,F)}</td>
+      <td>± ${(F.unit==='cm'?st.std*SW_CM:st.std).toFixed(F.unit==='°'?0:1)}${F.unit}</td>
+      <td>${Math.round(st.cv*100)}%</td></tr>`;};
+    const ordered=ARCH_FEATS.map(F=>L.needs.find(n=>n.F.k===F.k)).filter(Boolean);
+    body=`
+    <div class="card"><h4>Confianza del modelo</h4>
+      <div class="barrow"><span class="blab"></span><span class="btrack"><span class="bfill" style="width:${L.confidence}%;background:${confC}"></span></span><span class="bval">${L.confidence}%</span></div>
+      <p style="font-size:12px;color:var(--muted);margin:8px 0 0">Basada en ${L.nShots} tiros y su consistencia. El patrón ideal se construye con muchos tiros ponderados por puntaje; no cambia por un disparo.</p></div>
+
+    <div class="section-title">1 · Mejores disparos validados</div>
+    <div class="card"><ul class="fb">${L.best.map(s=>`<li><span class="d" style="background:var(--gold)"></span>
+      <span><b>${s.score}</b> · ${s.bow==='compound'?'Compuesto':'Recurvo'} · ${fmtDate(s.sessionTs||s.ts)}</span></li>`).join('')}</ul></div>
+
+    <div class="section-title">2 · Patrón habitual</div>
+    <div class="card"><table><thead><tr><th>Característica</th><th>Mediana</th><th>Media</th><th>Desv.</th><th>Variab.</th></tr></thead>
+      <tbody>${ordered.map(statRow).join('')}</tbody></table>
+      <p style="font-size:11px;color:var(--muted2);margin-top:8px">Variabilidad = coeficiente de variación (menor = más consistente).</p></div>
+
+    <div class="section-title">3 · Patrones que requieren mejora</div>
+    <div class="card"><ul class="fb">${L.needs.slice(0,3).map(nd=>`<li><span class="d" style="background:${nd.F.color}"></span>
+      <span><b>${nd.F.label}</b> — habitual ${fmtFeat(nd.habit,nd.F)} vs tus mejores ${fmtFeat(nd.good,nd.F)}; variabilidad ${Math.round(nd.st.cv*100)}%</span></li>`).join('')}</ul>
+      <p style="font-size:11px;color:var(--muted2);margin-top:8px">Priorizado para ${BOW_LABEL[L.modality]||''}.</p></div>
+
+    <div class="section-title">Tendencias temporales</div>
+    <div class="card"><ul class="fb">${L.trends.map(t=>`<li><span class="d info"></span>
+      <span><b>${t.F.label}:</b> ${t.text}</span></li>`).join('')}</ul></div>
+
+    ${L.sessions.length>=2?`<div class="section-title">Similitud entre sesiones (DTW)</div>
+    <div class="card">
+      <div class="inputs" style="margin-bottom:10px">
+        <select id="dA" style="flex:1;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px">${L.sessions.map(g=>`<option value="${g.id}">S${g.n} · ${fmtDate(g.ts)}</option>`).join('')}</select>
+        <select id="dB" style="flex:1;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px">${L.sessions.map(g=>`<option value="${g.id}"${g.n===L.sessions.length?' selected':''}>S${g.n} · ${fmtDate(g.ts)}</option>`).join('')}</select>
+      </div><div id="dtwout"></div>
+      <p style="font-size:11px;color:var(--muted2);margin-top:8px">DTW compara la secuencia de tiros de cada sesión (técnica), no el puntaje.</p></div>`:''}`;
+  }
+  app.innerHTML=`
+  <div class="topbar"><button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>Aprendizaje · ${esc(a.name)}</h2><p>${BOW_LABEL[a.bow]||''}</p></div>
+    <span class="pill who" data-go="arqueros">${esc(a.name)}</span></div>
+  ${body}`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+  const who=app.querySelector('.who');if(who)who.onclick=()=>go('#arqueros');
+  const dA=app.querySelector('#dA'),dB=app.querySelector('#dB');
+  if(dA&&dB){ const draw=()=>{ const out=app.querySelector('#dtwout');
+    if(dA.value===dB.value){out.innerHTML='<p class="howto">Elige dos sesiones distintas.</p>';return;}
+    const d=sessionSimilarity(a.id,dA.value,dB.value);
+    if(d==null){out.innerHTML='<p class="howto">Sin datos técnicos suficientes.</p>';return;}
+    const lab=d<0.6?'muy similares':d<1.4?'parecidas':'diferentes';
+    const col=d<0.6?'var(--ok)':d<1.4?'var(--warn)':'var(--bad)';
+    out.innerHTML=`<div class="metrics"><div class="m"><div class="mv" style="color:${col}">${d.toFixed(2)}</div><div class="ml">Distancia DTW (menor = más parecida)</div></div>
+      <div class="m"><div class="mv" style="font-size:18px;color:${col}">${lab}</div><div class="ml">Técnica entre sesiones</div></div></div>`; };
+    dA.onchange=draw; dB.onchange=draw; draw(); }
+}
+
+/* ============================================================================
    PWA — instalación, Service Worker y avisos de actualización
 ============================================================================ */
 let deferredInstall=null;
@@ -2341,6 +2488,7 @@ function route(){
   if(h==='arqueros')renderArqueros();
   else if(h==='historial')renderHistorial();
   else if(h==='recos')renderRecos();
+  else if(h==='aprendizaje')renderAprendizaje();
   else if(h==='pros')renderPros();
   else if(h==='recurve'||h==='compound')renderArchery(h);
   else if(h==='inicio'||!ANALYSES[h])renderHome();

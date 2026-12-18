@@ -148,10 +148,33 @@ Verificado con Chromium headless (Playwright) sirviendo por HTTP local — 21/21
 - Comprobado: con la **misma** técnica, el arquero recurvo y el compuesto
   reciben la recomendación prioritaria **distinta**.
 
+## Entregable 6 — Perfil de aprendizaje individual (DTW)
+
+**Fases cubiertas:** 7/8 (perfil de aprendizaje individual ampliado).
+
+### Cambios
+- `index.html` — módulo de aprendizaje, pantalla `#aprendizaje` e implementación
+  de DTW.
+
+### Qué quedó operativo (probado — 11/11 checks)
+- **Confianza del modelo** (según nº de tiros y consistencia). El patrón ideal se
+  construye con muchos tiros ponderados por puntaje; no cambia por un disparo.
+- **Tres conjuntos**:
+  1. *Mejores disparos validados* (por puntaje y menor desviación respecto al patrón).
+  2. *Patrón habitual*: tabla con **mediana, media, desviación y variabilidad (CV)**
+     por característica.
+  3. *Patrones que requieren mejora*: ranking por desviación desde los mejores tiros
+     y variabilidad, **ponderado por modalidad**.
+- **Tendencias temporales** por característica (acercándose/alejándose de tus
+  mejores tiros).
+- **DTW (Dynamic Time Warping)**: similitud entre sesiones comparando la secuencia
+  de tiros (técnica, no puntaje), con interpretación (muy similares / parecidas /
+  diferentes). Probado: sesiones idénticas → distancia 0; distintas → mayor.
+- Acceso: tarjeta «Aprendizaje» en la pantalla de inicio.
+
 ## Pendiente (próximas fases)
 - Fase 5–6: detección de componentes del arco (YOLO), modelos de pose adicionales
   y reconocimiento temporal de fases.
-- Perfil de aprendizaje ampliado (DTW, tendencias entre sesiones).
 - Nota: el nombre visible de marca se mantuvo como «ArqueryVision» para no alterar
   la identidad; si quieres «Arquería Visión» en el manifest/encabezado es un
   cambio menor aparte.
