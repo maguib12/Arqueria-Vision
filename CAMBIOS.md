@@ -213,3 +213,23 @@ documentada).
 - Nota: el nombre visible de marca se mantuvo como «ArqueryVision» para no alterar
   la identidad; si quieres «Arquería Visión» en el manifest/encabezado es un
   cambio menor aparte.
+
+## Entregable 8 — Arreglo de video y reconciliación con `main`
+
+- **Arreglo del análisis de video/cámara** (error MediaPipe «ROI width/height must
+  be > 0»): se espera a que el vídeo tenga dimensiones y a que el cuadro esté
+  decodificado tras cada salto; se protege contra cuadros de tamaño 0 y se envuelve
+  la inferencia en try/catch (un cuadro malo ya no aborta todo el análisis).
+- **Timestamp global `mpTs`** para `detectForVideo` (evita «Packet timestamp
+  mismatch» al alternar cámara/video) y **suavizado One-Euro** del esqueleto en
+  vivo. (Mejoras tomadas de la versión de `main`.)
+- **Service Worker de `main`**: cache-first del modelo de pose y el WASM
+  (jsdelivr/storage.googleapis) → tras la primera carga, el modelo queda cacheado
+  y la app funciona offline y carga más rápido (corrige «no carga el modelo»).
+- **Migración ampliada**: importa también los arqueros de la versión de `main`
+  (`av_athletes` + `av_arch_<id>_<bow>`), sin perder datos.
+- **Overlay mejorado** (dedos de ambas manos) y documentos `CLAUDE.md`/`README.md`
+  traídos de `main`.
+
+Verificado con Chromium headless: 90 checks (incluida la migración del formato de
+`main`), sin errores.

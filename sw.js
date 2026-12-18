@@ -1,17 +1,10 @@
-/* ArqueryVision — Service Worker
-   Cachea el "shell" de la app (mismo origen) para que abra sin conexión.
-   Los recursos externos (modelo de pose, MediaPipe por CDN) se dejan pasar
-   directo a la red: solo están disponibles en línea, como indica la spec.
-*/
-const CACHE = 'av-shell-v1';
-const SHELL = [
-  './',
-  'index.html',
-  'manifest.json',
-  'icon-192.png',
-  'icon-512.png',
-  'apple-touch-icon.png'
-];
+/* ArqueryVision — Service Worker (PWA).
+   - App shell: network-first (se ven las actualizaciones; cae a caché sin conexión).
+   - Modelo de pose + WASM de MediaPipe (jsdelivr / storage.googleapis): cache-first
+     (son pesados e inmutables), para que la app cargue rápido y funcione offline
+     después de la primera vez. Esto corrige "no carga el modelo" en el celular. */
+const CACHE = 'arqueryvision-v1';
+const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
@@ -19,37 +12,45 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
-    await self.clients.claim();
-  })());
+  e.waitUntil(
+    caches.keys()
+      .then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Recursos de otros orígenes (CDN de MediaPipe, modelo .task): red directa.
-  if (url.origin !== self.location.origin) return;
+  const big = url.hostname.includes('jsdelivr.net') || url.hostname.includes('storage.googleapis.com');
 
-  // Navegación: red primero, con el shell cacheado como respaldo offline.
-  if (req.mode === 'navigate') {
+  if (big) {
+    // modelo + wasm: cache-first
     e.respondWith(
-      fetch(req)
-        .then((r) => { const cl = r.clone(); caches.open(CACHE).then((c) => c.put(req, cl)); return r; })
-        .catch(() => caches.match('index.html').then((m) => m || caches.match('./')))
+      caches.open(CACHE).then(async (c) => {
+        const hit = await c.match(req);
+        if (hit) return hit;
+        try {
+          const res = await fetch(req);
+          if (res && (res.ok || res.type === 'opaque')) c.put(req, res.clone());
+          return res;
+        } catch (err) {
+          const h = await c.match(req);
+          if (h) return h;
+          throw err;
+        }
+      })
     );
     return;
   }
 
-  // Resto del shell (iconos, manifest): cache primero, con relleno de red.
-  e.respondWith(
-    caches.match(req).then((cached) =>
-      cached || fetch(req).then((r) => {
-        if (r && r.ok) { const cl = r.clone(); caches.open(CACHE).then((c) => c.put(req, cl)); }
-        return r;
-      }).catch(() => cached)
-    )
-  );
+  if (url.origin === location.origin) {
+    // app shell: network-first con fallback a caché
+    e.respondWith(
+      fetch(req)
+        .then((res) => { const cp = res.clone(); caches.open(CACHE).then((c) => c.put(req, cp)); return res; })
+        .catch(() => caches.match(req).then((r) => r || caches.match('index.html')))
+    );
+  }
 });
