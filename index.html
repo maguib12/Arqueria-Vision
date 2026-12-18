@@ -145,6 +145,48 @@
     border-radius:12px;padding:12px;font-size:13px;margin-top:12px}
   .badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:20px;background:var(--card2);border:1px solid var(--line);color:var(--muted);margin-left:6px}
   footer{text-align:center;font-size:11px;color:var(--muted2);padding:24px 0 4px}
+
+  /* Mis arqueros */
+  .avatar{width:44px;height:44px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;
+    font-weight:750;font-size:18px;color:#04121a;overflow:hidden;
+    background:linear-gradient(145deg,var(--acc),var(--acc2));border:1px solid var(--line)}
+  .avatar img{width:100%;height:100%;object-fit:cover}
+  .avatar.sm{width:40px;height:40px;font-size:16px}
+  .avatar.big{width:64px;height:64px;font-size:26px;cursor:pointer}
+  .tile.act-arq{display:flex;align-items:center;gap:12px}
+  .tile.act-arq .chev{margin-left:auto;color:var(--muted2);font-size:20px}
+  .arqlist{display:flex;flex-direction:column;gap:10px}
+  .arq{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;padding:11px 13px}
+  .arq.act{border-color:rgba(34,211,238,.45);background:linear-gradient(160deg,var(--card2),var(--card))}
+  .arqinfo{flex:1;min-width:0}
+  .arqinfo b{font-size:14.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .arqinfo small{font-size:11.5px;color:var(--muted)}
+  .arqact{display:flex;gap:6px;flex:0 0 auto}
+  .mini{appearance:none;border:1px solid var(--line);background:var(--card2);color:var(--txt);
+    border-radius:10px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer}
+  .mini.sel{border-color:rgba(34,211,238,.4);color:var(--acc)}
+  .fld{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+  .fld span{font-size:12px;color:var(--muted)}
+  .fld input,.fld select,.fld textarea{background:var(--card2);color:var(--txt);border:1px solid var(--line);
+    border-radius:11px;padding:11px 12px;font-size:14px;font-family:inherit;width:100%}
+  .fld textarea{resize:vertical}
+  .formrow{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+
+  /* Gráficas del historial */
+  .chart{display:flex;flex-direction:column;gap:7px}
+  .barrow{display:flex;align-items:center;gap:10px;font-size:12.5px}
+  .barrow .blab{flex:0 0 42px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+  .barrow .btrack{flex:1;height:14px;background:var(--card2);border-radius:8px;overflow:hidden}
+  .barrow .bfill{display:block;height:100%;border-radius:8px;min-width:3px;transition:width .3s}
+  .barrow .bval{flex:0 0 30px;text-align:left;color:var(--txt);font-weight:650;font-variant-numeric:tabular-nums}
+
+  /* Toast de actualización */
+  #toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translate(-50%,120%);
+    background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:12px;
+    padding:12px 16px;font-size:13px;max-width:90vw;z-index:50;box-shadow:0 8px 24px rgba(0,0,0,.4);
+    transition:transform .3s ease;text-align:center}
+  #toast.on{transform:translate(-50%,0)}
 </style>
 </head>
 <body>
@@ -203,9 +245,7 @@ function b64ToBytes(b64){
 let _mpTime=0;
 function mpTs(sec){ _mpTime=Math.max(_mpTime+1, Math.round((sec||0)*1000)); return _mpTime; }
 
-/* ---- Suavizado temporal One-Euro: reduce el temblor de los puntos en vivo ----
-   Más estable sin introducir mucho retraso. minCutoff bajo = más suave (más lag);
-   beta alto = sigue mejor los movimientos rápidos. Ajustables si hace falta. */
+/* ---- Suavizado temporal One-Euro: reduce el temblor de los puntos en vivo ---- */
 function makeOneEuro(minCutoff=1.0, beta=0.015, dCutoff=1.0){
   const st={};
   const alpha=(cut,dt)=>{const r=2*Math.PI*cut*dt;return r/(r+1);};
@@ -346,15 +386,43 @@ function kp(frame,i,aspect){ // punto en unidades de alto (x escalada por aspect
 function kpv(frame,i,aspect,minv){ const p=frame&&frame.lm?frame.lm[i]:null;
   if(!p||p.v<(minv??0.35))return null;return [p.x*aspect,p.y];}
 
+// Espera a que el <video> tenga dimensiones reales (evita el error ROI=0 de MediaPipe).
+function waitVideoReady(video){
+  if(video.videoWidth>0 && video.videoHeight>0 && video.readyState>=2) return Promise.resolve();
+  return new Promise((res)=>{ let done=false;
+    const ok=()=>{ if(done)return; if(video.videoWidth>0 && video.videoHeight>0 && video.readyState>=2){done=true;cleanup();res();} };
+    const cleanup=()=>{ ['loadeddata','loadedmetadata','canplay','resize'].forEach(e=>video.removeEventListener(e,ok)); clearInterval(iv); clearTimeout(to); };
+    const iv=setInterval(ok,50); const to=setTimeout(()=>{done=true;cleanup();res();},5000);
+    ['loadeddata','loadedmetadata','canplay','resize'].forEach(e=>video.addEventListener(e,ok)); ok(); });
+}
+// Espera a que haya un cuadro realmente decodificado tras un salto (seek).
+function frameReady(video){
+  return new Promise((res)=>{
+    if(typeof video.requestVideoFrameCallback==='function'){ let d=false;
+      const t=setTimeout(()=>{ if(!d){d=true;res();} },300);
+      try{ video.requestVideoFrameCallback(()=>{ if(!d){d=true;clearTimeout(t);res();} }); }catch(e){ clearTimeout(t); res(); } }
+    else { requestAnimationFrame(()=>requestAnimationFrame(()=>res())); }
+  });
+}
+
 async function processMedia(opts){
   // opts: {video, mode:'file'|'camera', onFrame, onProgress, maxSeconds, targetFps}
   const lm=await getLandmarker();
   const video=opts.video;
-  const W=video.videoWidth, H=video.videoHeight, aspect=W/H;
+  await waitVideoReady(video);
+  let W=video.videoWidth, H=video.videoHeight, aspect=(W&&H)?W/H:1;
   const frames=[];
   const target=opts.targetFps||15;
   const push=(t)=>{
-    const res=lm.detectForVideo(video, mpTs(t));
+    // No analizar cuadros sin dimensiones: causaría "ROI width/height must be > 0".
+    if(!video.videoWidth || !video.videoHeight){ frames.push({t, lm:null}); opts.onFrame&&opts.onFrame(video,null,aspect); return null; }
+    if(video.videoWidth!==W || video.videoHeight!==H){ W=video.videoWidth; H=video.videoHeight; aspect=W/H; }
+    const ts=mpTs(t);
+    let res=null;
+    const _t0=performance.now();
+    try{ res=lm.detectForVideo(video, ts); }
+    catch(e){ console.warn('Cuadro omitido:', e&&e.message?e.message:e); frames.push({t, lm:null}); opts.onFrame&&opts.onFrame(video,null,aspect); return null; }
+    try{ VISION.recordInfer(performance.now()-_t0); }catch(e){}
     let one=null;
     if(res && res.landmarks && res.landmarks.length){
       const a=res.landmarks[0], w=(res.worldLandmarks&&res.worldLandmarks[0])||null;
@@ -369,15 +437,15 @@ async function processMedia(opts){
   if(opts.mode==='camera'){
     return {frames, aspect, W, H, live:true, push, video};
   }
-  // modo archivo: recorrer por seeking
+  // modo archivo: recorrer por seeking, esperando el cuadro decodificado
   const dur=Math.min(video.duration||0, opts.maxSeconds||90);
   const dt=1/target;
   video.pause();
   const seek=(t)=>new Promise((res)=>{
-    let done=false;const on=()=>{if(done)return;done=true;video.removeEventListener('seeked',on);res();};
+    let done=false;const on=async()=>{if(done)return;done=true;video.removeEventListener('seeked',on);await frameReady(video);res();};
     video.addEventListener('seeked',on);
     try{video.currentTime=t;}catch(e){on();}
-    setTimeout(on,500);
+    setTimeout(on,700);
   });
   for(let t=0;t<=dur+1e-6;t+=dt){
     await seek(Math.min(t,dur));
@@ -905,7 +973,7 @@ function drawArchOverlay(canvas, video, lm, aspect){
   // AZUL: mano de cuerda, codo de cuerda (pull) + dedos del disparador
   seg(De,Dw,'#38bdf8');dot(De,'#38bdf8');dot(Dw,'#38bdf8',R*1.2);
   if(Di)dot(Di,'#7dd3fc',R*0.6); if(Dt)dot(Dt,'#7dd3fc',R*0.6); if(Dp)dot(Dp,'#7dd3fc',R*0.6);
-  if(Di){seg(Dw,Di,'#7dd3fc');} if(Dt)seg(Dw,Dt,'#7dd3fc');
+  if(Di)seg(Dw,Di,'#7dd3fc'); if(Dt)seg(Dw,Dt,'#7dd3fc');
   // ROJO: encare de la cuerda (mano a la cara)
   if(Dw&&mouth){seg(Dw,mouth,'#f87171');dot(mouth,'#f87171',R*0.8);}
   // AMARILLO: ojos + línea de alineación (peep)
@@ -915,42 +983,137 @@ function drawArchOverlay(canvas, video, lm, aspect){
     ctx.setLineDash([W/60,W/60]);ctx.beginPath();ctx.moveTo(aimEye[0],aimEye[1]);ctx.lineTo(Bw[0],Bw[1]);ctx.stroke();ctx.restore();}
 }
 
-// ---- Perfil del arquero (persistente por categoría) ----
-function getSens(){const v=parseFloat(localStorage.getItem('av_arch_sens'));return isNum(v)?clamp(v,0,1):0.5;}
-function setSens(v){try{localStorage.setItem('av_arch_sens',String(v));}catch(e){}}
-function sensLabel(v){return v<0.34?'Baja':v<0.67?'Media':'Alta';}
-// ---- Perfiles de arqueros ("Mis arqueros"): datos separados por athleteId ----
-function athAll(){try{return JSON.parse(localStorage.getItem('av_athletes'))||[];}catch(e){return [];}}
-function athSaveAll(list){try{localStorage.setItem('av_athletes',JSON.stringify(list));}catch(e){}}
-function athActiveId(){return localStorage.getItem('av_active_athlete')||'';}
-function athSetActive(id){try{localStorage.setItem('av_active_athlete',id);}catch(e){}}
-function athActive(){const id=athActiveId();return athAll().find(a=>a.id===id)||null;}
-function athCreate(name,modality){
-  const id='a'+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36);
-  const list=athAll();
-  list.push({id,name:(name||'Arquero').trim(),modality:modality||'',hand:'',level:'',notes:'',created:Date.now()});
-  athSaveAll(list);athSetActive(id);return id;
+/* ============================================================================
+   CAPA DE DATOS — multi-arquero sobre IndexedDB (con migración desde
+   localStorage y caché en memoria para no romper las APIs síncronas).
+   Entidades: athletes (keyPath id), archery (keyPath "<athleteId>__<bow>"),
+   meta (keyPath k). Sin dependencias externas => funciona sin conexión.
+============================================================================ */
+function uid(){return 'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+const DB_NAME='arqueriavision', DB_VER=3;
+function idbOpen(){
+  return new Promise((res,rej)=>{
+    if(!('indexedDB' in self)||!self.indexedDB){rej(new Error('sin IndexedDB'));return;}
+    const r=indexedDB.open(DB_NAME,DB_VER);
+    r.onupgradeneeded=()=>{const db=r.result;
+      if(!db.objectStoreNames.contains('athletes'))db.createObjectStore('athletes',{keyPath:'id'});
+      if(!db.objectStoreNames.contains('archery'))db.createObjectStore('archery',{keyPath:'key'});
+      if(!db.objectStoreNames.contains('meta'))db.createObjectStore('meta',{keyPath:'k'});
+      if(!db.objectStoreNames.contains('recostate'))db.createObjectStore('recostate',{keyPath:'key'});
+      if(!db.objectStoreNames.contains('goals'))db.createObjectStore('goals',{keyPath:'id'});
+      if(!db.objectStoreNames.contains('prorefs'))db.createObjectStore('prorefs',{keyPath:'id'});
+    };
+    r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error);
+  });
 }
-function athUpdate(id,patch){const list=athAll();const a=list.find(x=>x.id===id);if(a){Object.assign(a,patch);athSaveAll(list);}}
-function athDelete(id){
-  athSaveAll(athAll().filter(a=>a.id!==id));
-  for(const bow of ['recurve','compound']){try{localStorage.removeItem('av_arch_'+id+'_'+bow);}catch(e){}}
-  if(athActiveId()===id){const rest=athAll();athSetActive(rest[0]?rest[0].id:'');}
+function idbAll(db,store){return new Promise((res,rej)=>{const rq=db.transaction(store,'readonly').objectStore(store).getAll();rq.onsuccess=()=>res(rq.result||[]);rq.onerror=()=>rej(rq.error);});}
+function idbGet(db,store,key){return new Promise((res,rej)=>{const rq=db.transaction(store,'readonly').objectStore(store).get(key);rq.onsuccess=()=>res(rq.result);rq.onerror=()=>rej(rq.error);});}
+function idbPut(db,store,val){return new Promise((res,rej)=>{const t=db.transaction(store,'readwrite');t.objectStore(store).put(val);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
+function idbDel(db,store,key){return new Promise((res,rej)=>{const t=db.transaction(store,'readwrite');t.objectStore(store).delete(key);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
+
+function readLegacyLS(){ // formato muy antiguo: tiros globales por arco (no los borra)
+  const legacy={}; ['recurve','compound'].forEach(b=>{try{const d=JSON.parse(localStorage.getItem('av_arch_'+b));if(d&&Array.isArray(d.shots)&&d.shots.length)legacy[b]=d;}catch(e){}});
+  const sv=parseFloat(localStorage.getItem('av_arch_sens'));
+  return {legacy, sens:isNum(sv)?clamp(sv,0,1):0.5};
 }
-// Migración segura: datos antiguos globales -> perfil "Mi perfil"
-function migrateProfiles(){
-  try{
-    if(!athAll().length){
-      const old=localStorage.getItem('av_arch_recurve')||localStorage.getItem('av_arch_compound');
-      const id=athCreate('Mi perfil','');
-      if(old){for(const bow of ['recurve','compound']){const o=localStorage.getItem('av_arch_'+bow);
-        if(o&&!localStorage.getItem('av_arch_'+id+'_'+bow))localStorage.setItem('av_arch_'+id+'_'+bow,o);}}
+function readLegacyProfiles(){ // formato "main": av_athletes + av_arch_<id>_<bow> (no los borra)
+  let aths=[]; try{aths=JSON.parse(localStorage.getItem('av_athletes'))||[];}catch(e){}
+  const out=[];
+  for(const a of (Array.isArray(aths)?aths:[])){ if(!a||!a.id)continue;
+    const shots={}; for(const b of ['recurve','compound']){ try{const d=JSON.parse(localStorage.getItem('av_arch_'+a.id+'_'+b)); if(d&&Array.isArray(d.shots)&&d.shots.length)shots[b]=d.shots;}catch(e){} }
+    out.push({srcId:a.id, name:a.name||'Arquero', bow:(a.modality==='recurve'||a.modality==='compound')?a.modality:'ambos',
+      hand:a.hand||undefined, level:a.level||undefined, notes:a.notes||undefined, created:a.created||Date.now(), shots}); }
+  return {profiles:out, activeSrc:localStorage.getItem('av_active_athlete')||''};
+}
+
+const AV={
+  db:null, idb:true, ready:false,
+  athletes:[], activeId:null, sens:0.5, archery:{}, recostate:{}, goals:[], prorefs:[],
+  async init(){
+    try{ this.db=await idbOpen(); }
+    catch(e){ this.idb=false; this._loadFallback(); this.ready=true; return; }
+    try{
+      const meta=await idbGet(this.db,'meta','app');
+      if(!meta || !meta.migrated) await this._migrate();
+      this.athletes=await idbAll(this.db,'athletes');
+      const arr=await idbAll(this.db,'archery'); this.archery={};
+      for(const a of arr) this.archery[a.key]={shots:a.shots||[]};
+      const rs=await idbAll(this.db,'recostate'); this.recostate={}; for(const r of rs)this.recostate[r.key]=r;
+      this.goals=await idbAll(this.db,'goals');
+      this.prorefs=await idbAll(this.db,'prorefs');
+      const m=await idbGet(this.db,'meta','app')||{};
+      this.activeId=m.activeId||null; this.sens=isNum(m.sens)?m.sens:0.5;
+      if(this.activeId && !this.athletes.some(a=>a.id===this.activeId)) this.activeId=null;
+      if(!this.activeId){ const f=this.athletes.filter(a=>!a.archived)[0]; if(f)this.activeId=f.id; }
+    }catch(e){ console.error('AV.init',e); }
+    this.ready=true;
+  },
+  _loadFallback(){ // sin IndexedDB: trabaja solo en memoria desde localStorage
+    const {legacy,sens}=readLegacyLS(); const {profiles,activeSrc}=readLegacyProfiles(); this.sens=sens;
+    const src2new={};
+    for(const pr of profiles){ const id=uid(); src2new[pr.srcId]=id;
+      this.athletes.push({id,name:pr.name,bow:pr.bow,hand:pr.hand,level:pr.level,notes:pr.notes,created:pr.created,updated:Date.now()});
+      for(const b in pr.shots)this.archery[id+'__'+b]={shots:pr.shots[b]}; }
+    if(!profiles.length && Object.keys(legacy).length){ const id=uid();
+      this.athletes=[{id,name:'Perfil inicial',bow:'ambos',created:Date.now(),updated:Date.now()}];
+      for(const b in legacy)this.archery[id+'__'+b]={shots:legacy[b].shots}; this.activeId=id; }
+    if(!this.activeId) this.activeId=(activeSrc&&src2new[activeSrc])||this.athletes[0]&&this.athletes[0].id||null;
+  },
+  async _migrate(){ // una sola vez: localStorage -> IndexedDB, sin borrar el original
+    const {legacy,sens}=readLegacyLS(); const {profiles,activeSrc}=readLegacyProfiles();
+    let activeId=null; const src2new={};
+    // 1) arqueros de la versión "main" (av_athletes)
+    for(const pr of profiles){ const id=uid(); src2new[pr.srcId]=id;
+      await idbPut(this.db,'athletes',{id,name:pr.name,bow:pr.bow,hand:pr.hand,level:pr.level,notes:pr.notes,
+        created:pr.created,updated:Date.now()});
+      for(const b in pr.shots) await idbPut(this.db,'archery',{key:id+'__'+b,shots:pr.shots[b]});
     }
-  }catch(e){}
-}
-function archKey(bow){const id=athActiveId()||'default';return 'av_arch_'+id+'_'+bow;}
-function archLoad(bow){try{const d=JSON.parse(localStorage.getItem(archKey(bow)));return (d&&d.shots)?d:{shots:[]};}catch(e){return {shots:[]};}}
-function archSave(bow,data){try{localStorage.setItem(archKey(bow),JSON.stringify(data));}catch(e){}}
+    if(activeSrc && src2new[activeSrc]) activeId=src2new[activeSrc];
+    // 2) formato muy antiguo global (solo si no había arqueros)
+    if(!profiles.length && Object.keys(legacy).length){
+      const id=uid(); activeId=id;
+      await idbPut(this.db,'athletes',{id,name:'Perfil inicial',bow:'ambos',
+        notes:'Datos migrados de la versión anterior.',created:Date.now(),updated:Date.now()});
+      for(const b in legacy) await idbPut(this.db,'archery',{key:id+'__'+b,shots:legacy[b].shots});
+    }
+    if(!activeId && profiles.length) activeId=src2new[profiles[0].srcId];
+    await idbPut(this.db,'meta',{k:'app',migrated:true,migratedAt:Date.now(),activeId,sens});
+  },
+  async _saveMeta(){ if(!this.db)return; try{ const m=await idbGet(this.db,'meta','app')||{k:'app',migrated:true};
+    m.activeId=this.activeId; m.sens=this.sens; await idbPut(this.db,'meta',m); }catch(e){console.error(e);} },
+  async putAthlete(a){ a.updated=Date.now(); if(!a.created)a.created=a.updated;
+    const i=this.athletes.findIndex(x=>x.id===a.id); if(i>=0)this.athletes[i]=a; else this.athletes.push(a);
+    if(this.db)try{await idbPut(this.db,'athletes',a);}catch(e){console.error(e);} },
+  async removeAthlete(id){ this.athletes=this.athletes.filter(a=>a.id!==id);
+    for(const b of ['recurve','compound']){ const k=id+'__'+b; delete this.archery[k];
+      if(this.db)try{await idbDel(this.db,'archery',k);}catch(e){} }
+    for(const g of this.goals.filter(g=>g.athleteId===id)){ if(this.db)try{await idbDel(this.db,'goals',g.id);}catch(e){} }
+    this.goals=this.goals.filter(g=>g.athleteId!==id);
+    for(const k of Object.keys(this.recostate)){ if(this.recostate[k].athleteId===id){ delete this.recostate[k]; if(this.db)try{await idbDel(this.db,'recostate',k);}catch(e){} } }
+    if(this.db)try{await idbDel(this.db,'athletes',id);}catch(e){}
+    if(this.activeId===id){ this.activeId=(this.athletes.filter(a=>!a.archived)[0]||{}).id||null; await this._saveMeta(); } },
+  async setActive(id){ this.activeId=id||null; await this._saveMeta(); },
+  async persistArch(key){ if(!this.db)return; try{ await idbPut(this.db,'archery',{key,shots:(this.archery[key]||{shots:[]}).shots}); }catch(e){console.error(e);} },
+  async putRecoState(o){ o.ts=Date.now(); this.recostate[o.key]=o; if(this.db)try{await idbPut(this.db,'recostate',o);}catch(e){console.error(e);} },
+  async clearRecoState(key){ delete this.recostate[key]; if(this.db)try{await idbDel(this.db,'recostate',key);}catch(e){} },
+  async putGoal(g){ g.updated=Date.now(); if(!g.created)g.created=g.updated; const i=this.goals.findIndex(x=>x.id===g.id);
+    if(i>=0)this.goals[i]=g; else this.goals.push(g); if(this.db)try{await idbPut(this.db,'goals',g);}catch(e){console.error(e);} },
+  async removeGoal(id){ this.goals=this.goals.filter(g=>g.id!==id); if(this.db)try{await idbDel(this.db,'goals',id);}catch(e){} },
+  async putProRef(p){ p.updated=Date.now(); if(!p.created)p.created=p.updated; const i=this.prorefs.findIndex(x=>x.id===p.id);
+    if(i>=0)this.prorefs[i]=p; else this.prorefs.push(p); if(this.db)try{await idbPut(this.db,'prorefs',p);}catch(e){console.error(e);} },
+  async removeProRef(id){ this.prorefs=this.prorefs.filter(p=>p.id!==id); if(this.db)try{await idbDel(this.db,'prorefs',id);}catch(e){} },
+};
+
+// ---- Perfil técnico del arquero activo (antes por tipo de arco) ----
+function activeAthlete(){return AV.athletes.find(a=>a.id===AV.activeId)||null;}
+function athleteById(id){return AV.athletes.find(a=>a.id===id)||null;}
+function shotCount(id){let n=0;for(const b of ['recurve','compound']){const s=AV.archery[id+'__'+b];if(s)n+=s.shots.length;}return n;}
+function getSens(){return isNum(AV.sens)?clamp(AV.sens,0,1):0.5;}
+function setSens(v){AV.sens=clamp(v,0,1);AV._saveMeta();}
+function sensLabel(v){return v<0.34?'Baja':v<0.67?'Media':'Alta';}
+function archKey(bow){return (AV.activeId||'none')+'__'+bow;}
+function archLoad(bow){const k=archKey(bow);if(!AV.archery[k])AV.archery[k]={shots:[]};return AV.archery[k];}
+function archSave(bow,data){const k=archKey(bow);AV.archery[k]={shots:(data&&data.shots)||[]};AV.persistArch(k);}
 function scoreNum(label){return label==='X'?10:label==='M'?0:(+label);}
 function featMean(shots,k){return mean(shots.map(s=>s.f[k]));}
 function featStd(shots,k){return std(shots.map(s=>s.f[k]));}
@@ -1018,17 +1181,46 @@ function esc(s){return String(s)}
 function go(hash){location.hash=hash}
 
 function renderHome(){
-  const act=athActive();
+  const act=activeAthlete();
+  const actAv=act?(act.photo?`<img src="${act.photo}" alt="">`:(act.name||'?').trim().charAt(0).toUpperCase()):'+';
   app.innerHTML=`
   <header class="app">
     <div class="logo">${ICONS.target}</div>
     <div class="brand"><h1>ArqueryVision</h1><p>Análisis de técnica por visión artificial</p></div>
   </header>
 
-  <div class="tile" data-go="arqueros" style="margin-bottom:6px;border-color:${act?'var(--line)':'var(--acc)'}">
-    <div class="ti">${PERSON_ICON}</div>
-    <div style="flex:1;min-width:0"><b>${act?act.name:'Crea tu perfil de arquero'}</b>
-    <small>${act?'Arquero activo · toca para cambiar o añadir':'Toca para empezar en «Mis arqueros»'}</small></div>
+  <div class="section-title">Arquero activo</div>
+  <div class="tile act-arq" data-go="arqueros">
+    <div class="avatar sm">${actAv}</div>
+    <div style="flex:1;min-width:0"><b>${act?esc(act.name):'Sin arquero'}</b>
+      <small>${act?((BOW_LABEL[act.bow]||'')+' · '+shotCount(act.id)+' tiro'+(shotCount(act.id)===1?'':'s')):'Crea o selecciona un arquero'}</small></div>
+    <span class="chev">›</span>
+  </div>
+  <div class="tiles" style="margin-top:10px">
+    <div class="tile" data-go="recos">
+      <div class="ti">${ICONS.target}</div>
+      <div><b>Recomendaciones</b><small>Qué trabajar y objetivos</small></div>
+    </div>
+    <div class="tile" data-go="historial">
+      <div class="ti">${ICONS.target}</div>
+      <div><b>Historial</b><small>Sesiones, evolución e informes</small></div>
+    </div>
+    <div class="tile" data-go="aprendizaje">
+      <div class="ti">${ICONS.run}</div>
+      <div><b>Aprendizaje</b><small>Patrón técnico y tendencias</small></div>
+    </div>
+    <div class="tile" data-go="pros">
+      <div class="ti">${ICONS.bow}</div>
+      <div><b>Profesionales</b><small>Biblioteca de referencia</small></div>
+    </div>
+    <div class="tile" data-go="arqueros">
+      <div class="ti">${ICONS.pull}</div>
+      <div><b>Mis arqueros</b><small>Gestiona tus deportistas</small></div>
+    </div>
+    <div class="tile" data-go="vision">
+      <div class="ti">${ICONS.target}</div>
+      <div><b>Visión artificial</b><small>Motores y capacidades</small></div>
+    </div>
   </div>
 
   <div class="section-title">Arquería de competencia</div>
@@ -1056,10 +1248,13 @@ function renderHome(){
       </div>`).join('')}
   </div>
 
+  ${installCardHTML()}
+
   <p class="note">Todo el procesamiento ocurre en tu dispositivo con MediaPipe Pose.<br>
   Sube un video o usa la cámara. Nada se envía a ningún servidor.</p>
   <footer>Basado en la metodología de vision-demos · Apache-2.0</footer>`;
   app.querySelectorAll('[data-go]').forEach(e=>e.onclick=()=>go('#'+e.dataset.go));
+  wireInstall();
 }
 
 function renderAnalysis(key){
@@ -1154,14 +1349,18 @@ async function runCamera(key){
     app.querySelector('#camctl').classList.remove('hidden');
     app.querySelector('#hudL').textContent='● Grabando';
     const lm=await getLandmarker();
-    const aspect=vid.videoWidth/vid.videoHeight;
+    await waitVideoReady(vid);
+    let aspect=(vid.videoWidth&&vid.videoHeight)?vid.videoWidth/vid.videoHeight:1;
     camStore={frames:[],aspect,W:vid.videoWidth,H:vid.videoHeight};camVideo=vid;
     resetPoseSmoother();
     const t0=performance.now();
     const loop=()=>{
       if(!camStream)return;
+      if(!vid.videoWidth||!vid.videoHeight){camLoop=requestAnimationFrame(loop);return;}
+      aspect=vid.videoWidth/vid.videoHeight;camStore.aspect=aspect;
       const t=(performance.now()-t0)/1000;
-      const r=lm.detectForVideo(vid,mpTs(t));
+      const ts=mpTs(t);
+      let r=null; try{ r=lm.detectForVideo(vid,ts); }catch(e){ camLoop=requestAnimationFrame(loop); return; }
       let one=null;
       if(r&&r.landmarks&&r.landmarks.length)one=r.landmarks[0].map(p=>({x:p.x,y:p.y,z:p.z,v:p.visibility??1}));
       if(one)one=smoothPose(one,t);
@@ -1229,16 +1428,7 @@ function bowOf(key){return key==='compound'?'compound':'recurve';}
 
 function renderArchery(key){
   const A=ANALYSES[key];const bow=bowOf(key);
-  const act=athActive();
-  if(!act){
-    app.innerHTML=`<div class="topbar"><button class="back" aria-label="Volver">‹</button>
-      <div class="tt"><h2>${A.title}</h2><p>${A.sub}</p></div></div>
-      <div class="card"><h4>Primero elige un arquero</h4>
-      <p class="howto">Crea o selecciona un arquero en «Mis arqueros» para guardar sus tiros por separado.</p>
-      <button class="btn primary" id="toath" style="justify-content:center;margin-top:10px">Ir a Mis arqueros</button></div>`;
-    app.querySelector('.back').onclick=()=>go('#inicio');
-    app.querySelector('#toath').onclick=()=>go('#arqueros');return;
-  }
+  if(!activeAthlete()){renderNeedAthlete(key);return;}
   const store=archLoad(bow);
   const accent=A.accent||'';
   const n=store.shots.length;
@@ -1248,17 +1438,21 @@ function renderArchery(key){
   <div class="topbar">
     <button class="back" aria-label="Volver">‹</button>
     <div class="tt"><h2>${A.title}</h2><p>${A.sub} · entrenamiento adaptativo</p></div>
-    <span class="pill">en el dispositivo</span>
+    <span class="pill who" data-go="arqueros" title="Cambiar de arquero">${esc(activeAthlete().name)}</span>
   </div>
 
   <div class="card ${accent}">
-    <h4>Perfil de ${act.name}</h4>
+    <h4>Tu perfil</h4>
     <div class="metrics">
       <div class="m"><div class="mv">${n}</div><div class="ml">Tiros registrados</div></div>
       <div class="m"><div class="mv">${isNum(avg)?avg.toFixed(1):'–'}</div><div class="ml">Puntaje medio</div></div>
     </div>
     <div style="font-size:12px;color:var(--muted);margin-top:10px">La app aprende tu forma de disparar: registra cada tiro con su puntaje y compara el último contra tu media para mostrarte qué cambió.</div>
-    ${n?`<button class="btn ghost" id="reset" style="margin-top:12px">Reiniciar perfil</button>`:''}
+    <div class="inputs" style="margin-top:12px">
+      <button class="btn ghost" id="vreco">Recomendaciones</button>
+      <button class="btn ghost" id="vhist">Ver historial</button>
+      ${n?`<button class="btn ghost" id="reset">Reiniciar perfil</button>`:''}
+    </div>
   </div>
 
   <div class="card ${accent}">
@@ -1307,6 +1501,9 @@ function renderArchery(key){
   <div id="archres"></div>`;
 
   app.querySelector('.back').onclick=()=>{stopArch();go('#inicio');};
+  const who=app.querySelector('.who');if(who)who.onclick=()=>{stopArch();go('#arqueros');};
+  const vhist=app.querySelector('#vhist');if(vhist)vhist.onclick=()=>{stopArch();go('#historial');};
+  const vreco=app.querySelector('#vreco');if(vreco)vreco.onclick=()=>{stopArch();go('#recos');};
   const reset=app.querySelector('#reset');
   if(reset)reset.onclick=()=>{if(confirmReset()){archSave(bow,{shots:[]});renderArchery(key);}};
   const file=app.querySelector('#file');
@@ -1333,6 +1530,8 @@ async function archStartCamera(key){
     const vid=app.querySelector('#vid'),cv=app.querySelector('#cv');
     arch.facing='environment';
     await archOpenStream(vid);
+    await waitVideoReady(vid);
+    resetPoseSmoother();
     setLoad(false);
     app.querySelector('#camctl').classList.remove('hidden');
     app.querySelector('#archstatus').classList.remove('hidden');
@@ -1343,8 +1542,7 @@ async function archStartCamera(key){
       app.querySelector('#archlive').classList.add('hidden');};
     Object.assign(arch,{bow,key,video:vid,cv,aspect:vid.videoWidth/vid.videoHeight,
       buf:[],hold:[],state:'idle',reset:true,await:false,t0:performance.now(),lastTs:-1,sens:getSens(),
-      session:Date.now()});
-    resetPoseSmoother();
+      sessionId:'s'+Date.now(),sessionTs:Date.now()});
     arch.loop=requestAnimationFrame(archLoop);
   }catch(e){setLoad(false);showErr('No se pudo abrir la cámara: '+(e&&e.message?e.message:e));}
 }
@@ -1362,9 +1560,12 @@ async function archFlip(vid){arch.facing=arch.facing==='user'?'environment':'use
 function archLoop(){
   if(!arch.stream)return;
   const vid=arch.video, lm=_landmarker;
+  if(!vid.videoWidth||!vid.videoHeight){arch.loop=requestAnimationFrame(archLoop);return;}
+  if(vid.videoWidth&&vid.videoHeight)arch.aspect=vid.videoWidth/vid.videoHeight;
   const t=(performance.now()-arch.t0)/1000;
+  const ts=mpTs(t);
   let one=null;
-  try{const r=lm.detectForVideo(vid,mpTs(t));
+  try{const r=lm.detectForVideo(vid,ts);
     if(r&&r.landmarks&&r.landmarks.length)one=r.landmarks[0].map(p=>({x:p.x,y:p.y,z:p.z,v:p.visibility??1}));
   }catch(e){}
   if(one)one=smoothPose(one,t);
@@ -1417,16 +1618,17 @@ function archCapture(){
     ${SCORES.map(s=>`<button class="btn ghost scbtn" data-s="${s}" style="padding:12px 0;justify-content:center;font-weight:750">${s}</button>`).join('')}
     </div><div style="font-size:11.5px;color:var(--muted2);margin-top:8px">X = diez central · M = fallo</div></div>`;
   box.querySelectorAll('.scbtn').forEach(b=>b.onclick=()=>{
-    saveShot(arch.bow,feat,b.dataset.s,arch.session);box.classList.add('hidden');box.innerHTML='';
+    saveShot(arch.bow,feat,b.dataset.s,{id:arch.sessionId,ts:arch.sessionTs});box.classList.add('hidden');box.innerHTML='';
     arch.await=false;arch.reset=true;arch.state='idle';arch.hold=[];
     renderArchResults(arch.bow,arch.key);
     const el=app.querySelector('#archlive');if(el)el.innerHTML='';
   });
   box.scrollIntoView({behavior:'smooth',block:'center'});
 }
-function saveShot(bow,feat,scoreLabel,session){
+function saveShot(bow,feat,scoreLabel,sess){
   const store=archLoad(bow);
-  store.shots.push({f:feat.f,score:scoreLabel,drawLeft:feat.drawLeft,ts:Date.now(),session:session||Date.now()});
+  store.shots.push({f:feat.f,score:scoreLabel,drawLeft:feat.drawLeft,ts:Date.now(),
+    session:sess&&sess.id,sessionTs:sess&&sess.ts});
   archSave(bow,store);
 }
 function stopArch(){
@@ -1463,17 +1665,6 @@ function renderArchResults(bow,key){
       <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px">Según tus ${shots.length} tiros, tus mejores puntajes se asocian con:</p>
       <ul class="fb">${cors.map(c=>`<li><span class="d" style="background:${c.F.color}"></span>
         <span><b>${c.F.label}</b> ${c.r>0?c.F.pos:c.F.neg} <span class="badge">r=${c.r.toFixed(2)}</span></span></li>`).join('')}</ul></div>`;
-  }
-  // Evolución por sesiones (¿mejoría entre entrenamientos?)
-  const ss=sessionStats(shots);
-  if(ss.length>=2){
-    const L=ss[ss.length-1],Pr=ss[ss.length-2];const diff=L.avg-Pr.avg;
-    const tr=diff>0.3?['↑ Mejorando','var(--ok)']:diff<-0.3?['↓ Bajando','var(--bad)']:['→ Estable','var(--acc)'];
-    html+=`<div class="card ${accent}"><h4>Evolución por sesiones</h4>
-      <div style="font-size:13.5px;color:${tr[1]};font-weight:650;margin-bottom:8px">${tr[0]} — última sesión ${L.avg.toFixed(1)} vs anterior ${Pr.avg.toFixed(1)} (${diff>=0?'+':''}${diff.toFixed(1)})</div>
-      <table><thead><tr><th>Sesión</th><th>Tiros</th><th>Media</th><th>Consist.</th></tr></thead><tbody>${
-      ss.slice(-6).map(x=>`<tr><td>${new Date(x.session).toLocaleDateString()}</td><td>${x.n}</td><td>${x.avg.toFixed(1)}</td><td>±${isNum(x.std)?x.std.toFixed(1):'0.0'}</td></tr>`).join('')}</tbody></table>
-      <div style="font-size:11px;color:var(--muted2);margin-top:6px">Consistencia = desviación del puntaje (menor = más repetible). En arquería, disparar siempre igual: la meta es bajar la desviación y subir la media.</div></div>`;
   }
   // Estadísticas + tabla reciente
   html+=`<div class="card ${accent}"><h4>Resumen</h4><div class="metrics">
@@ -1547,91 +1738,977 @@ function renderUploadShots(key,bow,data,shots){
     <button class="btn primary" id="savshots" style="margin-top:6px;justify-content:center">Guardar en mi perfil</button></div>`;
   el.innerHTML=html;
   el.querySelector('#savshots').onclick=()=>{
-    const store=archLoad(bow);let added=0;const sess=Date.now();
+    const store=archLoad(bow);let added=0;const sid='s'+Date.now(),sts=Date.now();
     el.querySelectorAll('.scsel').forEach(sel=>{const i=+sel.dataset.i;const v=sel.value;
-      if(v){store.shots.push({f:shots[i].feat.f,score:v,drawLeft:shots[i].feat.drawLeft,ts:Date.now(),session:sess});added++;}});
+      if(v){store.shots.push({f:shots[i].feat.f,score:v,drawLeft:shots[i].feat.drawLeft,ts:Date.now(),session:sid,sessionTs:sts});added++;}});
     if(!added){showErr('Selecciona el puntaje de al menos un tiro.');return;}
     archSave(bow,store);app.querySelector('#stage').classList.remove('on');renderArchery(key);
   };
 }
 
-/* ---- Pantalla "Mis arqueros" ---- */
-const PERSON_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.3 3.1-6 7-6s7 2.7 7 6"/></svg>';
-function modalityLabel(m){return m==='recurve'?'Recurvo':m==='compound'?'Compuesto':'—';}
-function athShotCount(id){let n=0;for(const bow of ['recurve','compound']){try{const d=JSON.parse(localStorage.getItem('av_arch_'+id+'_'+bow));if(d&&d.shots)n+=d.shots.length;}catch(e){}}return n;}
-function renderAthletes(){
-  const list=athAll();const act=athActiveId();
-  const inp='width:100%;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:11px;margin-bottom:9px';
-  app.innerHTML=`
-  <div class="topbar">
-    <button class="back" aria-label="Volver">‹</button>
-    <div class="tt"><h2>Mis arqueros</h2><p>Cada arquero guarda sus datos por separado</p></div>
-  </div>
-  <div class="card">
-    <h4>Nuevo arquero</h4>
-    <input id="nname" placeholder="Nombre (ej. Daniela Valderrama)" style="${inp}">
-    <select id="nmod" style="${inp}"><option value="">Modalidad (opcional)</option><option value="recurve">Recurvo</option><option value="compound">Compuesto</option></select>
-    <button class="btn primary" id="ncreate" style="justify-content:center">Crear arquero</button>
-  </div>
-  <div class="card"><h4>Arqueros (${list.length})</h4>
-    ${list.length? list.map(a=>`
-      <div class="tile" data-act="${a.id}" style="margin-bottom:9px;${a.id===act?'border-color:var(--acc)':''}">
-        <div class="ti">${PERSON_ICON}</div>
-        <div style="flex:1;min-width:0">
-          <b>${a.name} ${a.id===act?'<span class="badge" style="border-color:var(--acc);color:var(--acc)">activo</span>':''}</b>
-          <small>${modalityLabel(a.modality)} · ${athShotCount(a.id)} tiros</small>
-        </div>
-        <button class="btn ghost del" data-del="${a.id}" style="padding:8px 12px;flex:0 0 auto">Eliminar</button>
-      </div>`).join('') : '<p class="howto">Aún no hay arqueros. Crea el primero arriba.</p>'}
-  </div>`;
-  app.querySelector('.back').onclick=()=>go('#inicio');
-  app.querySelector('#ncreate').onclick=()=>{
-    const name=app.querySelector('#nname').value.trim();
-    if(!name){showErrInline('Escribe un nombre.');return;}
-    athCreate(name, app.querySelector('#nmod').value);renderAthletes();
-  };
-  app.querySelectorAll('[data-act]').forEach(e=>e.onclick=(ev)=>{
-    if(ev.target.closest('[data-del]'))return;
-    athSetActive(e.dataset.act);go('#inicio');
-  });
-  app.querySelectorAll('[data-del]').forEach(e=>e.onclick=()=>{
-    if(delConfirm(e.dataset.del)){athDelete(e.dataset.del);renderAthletes();}
-  });
-}
-let _delArmed=null;
-function delConfirm(id){ // dos toques: el primero arma, el segundo borra (sin diálogo nativo)
-  if(_delArmed===id){_delArmed=null;return true;}
-  _delArmed=id;const b=app.querySelector(`[data-del="${id}"]`);
-  if(b){b.textContent='¿Seguro?';b.style.borderColor='var(--bad)';b.style.color='var(--bad)';
-    setTimeout(()=>{if(_delArmed===id){_delArmed=null;b.textContent='Eliminar';b.style.borderColor='';b.style.color='';}},3000);}
-  return false;
-}
-function showErrInline(m){const e=app.querySelector('#err');if(e){e.textContent=m;e.classList.remove('hidden');}else alert&&0;}
+/* ============================================================================
+   MIS ARQUEROS — gestión de múltiples deportistas (datos separados por id)
+============================================================================ */
+const BOW_LABEL={recurve:'Recurvo',compound:'Compuesto',ambos:'Recurvo y compuesto'};
+let _arqForm=null; // null => lista; 'new' o id => formulario
 
-// Evolución por sesiones (para renderArchResults)
-function sessionStats(shots){
-  const by={};for(const s of shots){const k=s.session||0;(by[k]=by[k]||[]).push(scoreNum(s.score));}
-  return Object.keys(by).map(k=>({session:+k,n:by[k].length,avg:mean(by[k]),std:std(by[k])}))
-    .sort((a,b)=>a.session-b.session);
+function downscaleImage(file,max,cb){
+  const img=new Image(),url=URL.createObjectURL(file);
+  img.onload=()=>{const s=Math.min(1,max/Math.max(img.width,img.height));
+    const w=Math.round(img.width*s),h=Math.round(img.height*s);
+    const c=document.createElement('canvas');c.width=w;c.height=h;
+    c.getContext('2d').drawImage(img,0,0,w,h);URL.revokeObjectURL(url);
+    try{cb(c.toDataURL('image/jpeg',0.8));}catch(e){cb(null);}};
+  img.onerror=()=>{URL.revokeObjectURL(url);cb(null);};
+  img.src=url;
 }
+function exportAthlete(a){
+  if(!a)return;
+  const data={app:'ArqueryVision',version:1,exportedAt:new Date().toISOString(),athlete:a,
+    archery:{recurve:AV.archery[a.id+'__recurve']||{shots:[]},compound:AV.archery[a.id+'__compound']||{shots:[]}}};
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download='arquero-'+(a.name||'perfil').replace(/[^\w\-]+/g,'_')+'.json';
+  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function renderNeedAthlete(key){
+  const A=ANALYSES[key];
+  app.innerHTML=`<div class="topbar"><button class="back">‹</button>
+    <div class="tt"><h2>${A.title}</h2><p>Selecciona un arquero</p></div></div>
+  <div class="card"><h4>Primero elige un arquero</h4>
+  <p class="howto">Para que los datos de cada deportista no se mezclen, crea o selecciona un arquero antes de entrenar.</p>
+  <button class="btn primary" id="toarq" style="justify-content:center;margin-top:12px">Ir a «Mis arqueros»</button></div>`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+  app.querySelector('#toarq').onclick=()=>go('#arqueros');
+}
+function renderArqueros(){
+  if(_arqForm){renderAthleteForm(_arqForm==='new'?null:athleteById(_arqForm));return;}
+  const active=AV.athletes.filter(a=>!a.archived).sort((a,b)=>(b.updated||0)-(a.updated||0));
+  const archived=AV.athletes.filter(a=>a.archived);
+  const avatar=(a,cls)=>a.photo?`<div class="avatar ${cls||''}"><img src="${a.photo}" alt=""></div>`
+    :`<div class="avatar ${cls||''}">${(a.name||'?').trim().charAt(0).toUpperCase()}</div>`;
+  const card=(a)=>{const sc=shotCount(a.id),isAct=a.id===AV.activeId;
+    return `<div class="arq ${isAct?'act':''}" data-id="${a.id}">
+      ${avatar(a)}
+      <div class="arqinfo"><b>${esc(a.name)}</b>
+        <small>${BOW_LABEL[a.bow]||'—'} · ${sc} tiro${sc===1?'':'s'}${isAct?' · <span style="color:var(--acc)">activo</span>':''}</small></div>
+      <div class="arqact">
+        ${isAct?'':`<button class="mini sel" data-id="${a.id}">Elegir</button>`}
+        <button class="mini ed" data-id="${a.id}">Editar</button></div></div>`;};
+  app.innerHTML=`
+  <div class="topbar"><button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>Mis arqueros</h2><p>${active.length} activo${active.length===1?'':'s'}${AV.idb?'':' · almacenamiento temporal'}</p></div></div>
+  <button class="btn primary" id="new" style="justify-content:center;margin-bottom:14px">+ Nuevo arquero</button>
+  ${active.length?`<div class="arqlist">${active.map(card).join('')}</div>`
+    :`<p class="note">Aún no hay arqueros. Crea el primero para registrar tiros de forma independiente.</p>`}
+  ${archived.length?`<div class="section-title">Archivados</div><div class="arqlist">${archived.map(a=>`
+    <div class="arq" data-id="${a.id}">${avatar(a)}
+      <div class="arqinfo"><b>${esc(a.name)}</b><small>${shotCount(a.id)} tiros · archivado</small></div>
+      <div class="arqact"><button class="mini un" data-id="${a.id}">Recuperar</button></div></div>`).join('')}</div>`:''}
+  <p class="note">Cada arquero guarda su propio historial de tiros, puntajes y perfil técnico. Los datos no se mezclan entre deportistas.</p>`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+  app.querySelector('#new').onclick=()=>{_arqForm='new';renderArqueros();};
+  app.querySelectorAll('.sel').forEach(b=>b.onclick=async(e)=>{e.stopPropagation();await AV.setActive(b.dataset.id);renderArqueros();});
+  app.querySelectorAll('.ed').forEach(b=>b.onclick=(e)=>{e.stopPropagation();_arqForm=b.dataset.id;renderArqueros();});
+  app.querySelectorAll('.un').forEach(b=>b.onclick=async(e)=>{e.stopPropagation();const a=athleteById(b.dataset.id);if(a){a.archived=false;await AV.putAthlete(a);}renderArqueros();});
+}
+function renderAthleteForm(a){
+  const isNew=!a,d=a||{bow:'recurve',hand:'right'};
+  const att=(v)=>v!=null?String(v).replace(/"/g,'&quot;'):'';
+  const field=(id,label,val,type,ph)=>`<label class="fld"><span>${label}</span><input id="${id}" type="${type||'text'}"${type==='number'?' inputmode="numeric"':''} value="${att(val)}" placeholder="${ph||''}"></label>`;
+  app.innerHTML=`
+  <div class="topbar"><button class="back">‹</button>
+    <div class="tt"><h2>${isNew?'Nuevo arquero':'Editar arquero'}</h2><p>Solo el nombre es obligatorio</p></div></div>
+  <div class="card">
+    <div class="formrow">
+      <div class="avatar big" id="avat">${d.photo?`<img src="${d.photo}" alt="">`:'+'}</div>
+      <label class="fld" style="flex:1"><span>Nombre *</span><input id="f_name" value="${att(d.name)}" placeholder="Ej. Daniela"></label>
+    </div>
+    <input id="f_photo" type="file" accept="image/*" class="hidden">
+    <label class="fld"><span>Modalidad</span><select id="f_bow">
+      <option value="recurve"${d.bow==='recurve'?' selected':''}>Recurvo</option>
+      <option value="compound"${d.bow==='compound'?' selected':''}>Compuesto</option>
+      <option value="ambos"${d.bow==='ambos'?' selected':''}>Recurvo y compuesto</option></select></label>
+    <label class="fld"><span>Mano dominante</span><select id="f_hand">
+      <option value="right"${d.hand!=='left'?' selected':''}>Diestro</option>
+      <option value="left"${d.hand==='left'?' selected':''}>Zurdo</option></select></label>
+    ${field('f_cat','Categoría',d.category,'text','Ej. Cadete, Senior')}
+    ${field('f_level','Nivel deportivo',d.level,'text','Ej. Iniciación, Competición')}
+    ${field('f_years','Años de experiencia',d.years,'number')}
+    ${field('f_draw','Apertura (cm)',d.draw,'number')}
+    ${field('f_equip','Equipamiento',d.equip,'text','Marca, libraje, etc.')}
+    ${field('f_dob','Fecha de nacimiento',d.dob,'date')}
+    <label class="fld"><span>Observaciones del entrenador</span><textarea id="f_notes" rows="3">${esc(d.notes||'')}</textarea></label>
+    <div class="err hidden" id="ferr"></div>
+    <button class="btn primary" id="save" style="justify-content:center;margin-top:6px">${isNew?'Crear arquero':'Guardar cambios'}</button>
+    ${isNew?'':`<div class="inputs" style="margin-top:10px">
+      <button class="btn ghost" id="exp">Exportar</button>
+      <button class="btn ghost" id="arch">Archivar</button>
+      <button class="btn ghost" id="del" style="flex:0 0 auto;color:var(--bad)">Eliminar</button></div>`}
+  </div>`;
+  let photo=d.photo||null;
+  app.querySelector('.back').onclick=()=>{_arqForm=null;renderArqueros();};
+  const pf=app.querySelector('#f_photo');
+  app.querySelector('#avat').onclick=()=>pf.click();
+  pf.onchange=()=>{const f=pf.files[0];if(!f)return;downscaleImage(f,160,(du)=>{if(!du)return;photo=du;app.querySelector('#avat').innerHTML=`<img src="${du}" alt="">`;});};
+  app.querySelector('#save').onclick=async()=>{
+    const name=app.querySelector('#f_name').value.trim();
+    if(!name){const fe=app.querySelector('#ferr');fe.textContent='Escribe un nombre para el arquero.';fe.classList.remove('hidden');return;}
+    const num=(id)=>{const v=app.querySelector(id).value;return v!==''&&isNum(+v)?+v:undefined;};
+    const txt=(id)=>{const v=app.querySelector(id).value.trim();return v||undefined;};
+    const obj=a?Object.assign({},a):{id:uid(),created:Date.now()};
+    obj.name=name;obj.bow=app.querySelector('#f_bow').value;obj.hand=app.querySelector('#f_hand').value;
+    obj.category=txt('#f_cat');obj.level=txt('#f_level');obj.years=num('#f_years');obj.draw=num('#f_draw');
+    obj.equip=txt('#f_equip');obj.dob=app.querySelector('#f_dob').value||undefined;obj.notes=txt('#f_notes');
+    obj.photo=photo||undefined;obj.archived=a?!!a.archived:false;
+    await AV.putAthlete(obj);
+    if(!AV.activeId)await AV.setActive(obj.id);
+    _arqForm=null;renderArqueros();
+  };
+  const exp=app.querySelector('#exp');if(exp)exp.onclick=()=>exportAthlete(a);
+  const ar=app.querySelector('#arch');if(ar)ar.onclick=async()=>{a.archived=true;await AV.putAthlete(a);_arqForm=null;renderArqueros();};
+  const del=app.querySelector('#del');if(del)del.onclick=async()=>{
+    if(confirm('¿Eliminar a '+a.name+' y todos sus tiros? Esta acción no se puede deshacer.')){await AV.removeAthlete(a.id);_arqForm=null;renderArqueros();}};
+}
+
+/* ============================================================================
+   HISTORIAL Y DASHBOARD — por arquero: sesiones, distribución, evolución,
+   mejores tiros, comparación de sesiones y exportación (CSV / PDF).
+============================================================================ */
+function allShots(id){ const out=[];
+  for(const b of ['recurve','compound']){const s=AV.archery[id+'__'+b];
+    if(s)for(const sh of s.shots)out.push(Object.assign({bow:b},sh));}
+  return out.sort((a,b)=>(a.sessionTs||a.ts||0)-(b.sessionTs||b.ts||0));
+}
+function sessionsOf(id){
+  const shots=allShots(id); const map=new Map();
+  for(const sh of shots){
+    let key=sh.session, legacy=!sh.session;
+    if(legacy){ const d=new Date(sh.ts||0); key='d'+d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); }
+    if(!map.has(key))map.set(key,{id:key,ts:sh.sessionTs||sh.ts||0,shots:[],legacy,bows:new Set()});
+    const g=map.get(key); g.shots.push(sh); g.bows.add(sh.bow);
+    const t=sh.sessionTs||sh.ts||0; if(t&&(!g.ts||t<g.ts))g.ts=t;
+  }
+  const arr=[...map.values()];
+  arr.forEach(g=>{ g.avg=mean(g.shots.map(s=>scoreNum(s.score))); g.best=Math.max(...g.shots.map(s=>scoreNum(s.score))); });
+  arr.sort((a,b)=>a.ts-b.ts); arr.forEach((g,i)=>g.n=i+1);
+  return arr;
+}
+function scoreDist(shots){ const d={}; for(const lb of SCORES)d[lb]=0; for(const s of shots)if(d[s.score]!=null)d[s.score]++; return d; }
+function fmtDate(ts){ if(!ts)return '—'; const d=new Date(ts); return d.toLocaleDateString('es',{day:'2-digit',month:'short',year:'numeric'}); }
+
+function csvCell(v){ v=v==null?'':String(v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }
+function exportCSV(id){
+  const a=athleteById(id), shots=allShots(id);
+  const cols=['fecha','sesion','modalidad','puntaje',...ARCH_FEATS.map(F=>F.k)];
+  const rows=[cols.join(',')];
+  for(const s of shots){ const d=new Date(s.ts||s.sessionTs||0);
+    rows.push([ d.toISOString(), s.session||'anterior', s.bow, s.score,
+      ...ARCH_FEATS.map(F=>isNum(s.f&&s.f[F.k])?(+s.f[F.k]).toFixed(4):'') ].map(csvCell).join(',')); }
+  const blob=new Blob([rows.join('\n')],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url; link.download='arqueria-'+((a&&a.name)||'arquero').replace(/[^\w\-]+/g,'_')+'.csv';
+  document.body.appendChild(link); link.click(); link.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function reportHTML(id){
+  const a=athleteById(id), shots=allShots(id), sessions=sessionsOf(id);
+  const avg=shots.length?mean(shots.map(s=>scoreNum(s.score))):NaN;
+  const best=shots.length?Math.max(...shots.map(s=>scoreNum(s.score))):NaN;
+  const sd=std(shots.map(s=>scoreNum(s.score)));
+  const dist=scoreDist(shots);
+  const row=(k,v)=>`<tr><td>${k}</td><td style="text-align:right">${v}</td></tr>`;
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Informe — ${esc(a?a.name:'')}</title>
+  <style>body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111;margin:32px;max-width:720px}
+  h1{font-size:22px;margin:0 0 2px} .sub{color:#666;font-size:13px;margin:0 0 18px}
+  h2{font-size:15px;border-bottom:1px solid #ddd;padding-bottom:4px;margin:22px 0 8px}
+  table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:5px 8px;border-bottom:1px solid #eee}
+  th{text-align:left;color:#555} .muted{color:#888;font-size:11px}
+  @media print{.noprint{display:none}}</style></head><body>
+  <h1>ArqueryVision — Informe del arquero</h1>
+  <p class="sub">${esc(a?a.name:'')} · ${BOW_LABEL[a&&a.bow]||'—'} · ${new Date().toLocaleDateString('es')}</p>
+  <h2>Resumen</h2><table>
+    ${row('Tiros registrados',shots.length)}
+    ${row('Sesiones',sessions.length)}
+    ${row('Puntaje medio',isNum(avg)?avg.toFixed(2):'—')}
+    ${row('Mejor tiro',isNum(best)?(best===10?'X/10':best):'—')}
+    ${row('Consistencia (desv. puntaje)',isNum(sd)?('± '+sd.toFixed(2)+' pts'):'—')}</table>
+  <h2>Distribución de puntajes</h2><table><tr><th>Puntaje</th><th style="text-align:right">Tiros</th></tr>
+    ${SCORES.filter(lb=>dist[lb]>0).map(lb=>row(lb,dist[lb])).join('')||row('—',0)}</table>
+  <h2>Sesiones</h2><table><tr><th>#</th><th>Fecha</th><th style="text-align:right">Tiros</th><th style="text-align:right">Media</th></tr>
+    ${sessions.map(g=>`<tr><td>${g.n}</td><td>${fmtDate(g.ts)}${g.legacy?' <span class="muted">(anterior)</span>':''}</td><td style="text-align:right">${g.shots.length}</td><td style="text-align:right">${isNum(g.avg)?g.avg.toFixed(1):'—'}</td></tr>`).join('')}</table>
+  <p class="muted" style="margin-top:24px">Generado por ArqueryVision. Los datos se procesan en el dispositivo.</p>
+  <button class="noprint" onclick="window.print()" style="margin-top:16px;padding:10px 16px">Imprimir / Guardar PDF</button>
+  </body></html>`;
+}
+function exportPDF(id){
+  const w=window.open('','_blank');
+  if(!w){showToast('Permite ventanas emergentes para generar el PDF');return;}
+  w.document.write(reportHTML(id)); w.document.close(); w.focus();
+  setTimeout(()=>{try{w.print();}catch(e){}},400);
+}
+
+function bars(items){ // items:[{label,value,color}]
+  const max=Math.max(1,...items.map(i=>i.value));
+  return `<div class="chart">${items.map(i=>`<div class="barrow">
+    <span class="blab">${i.label}</span>
+    <span class="btrack"><span class="bfill" style="width:${(i.value/max*100).toFixed(1)}%;background:${i.color||'var(--acc)'}"></span></span>
+    <span class="bval">${i.value}</span></div>`).join('')}</div>`;
+}
+let _cmpA=null,_cmpB=null;
+function renderHistorial(){
+  const a=activeAthlete();
+  if(!a){ app.innerHTML=`<div class="topbar"><button class="back">‹</button><div class="tt"><h2>Historial</h2><p>Sin arquero</p></div></div>
+    <div class="card"><h4>Elige un arquero</h4><p class="howto">Selecciona un arquero para ver su historial.</p>
+    <button class="btn primary" id="toarq" style="justify-content:center;margin-top:10px">Ir a «Mis arqueros»</button></div>`;
+    app.querySelector('.back').onclick=()=>go('#inicio'); app.querySelector('#toarq').onclick=()=>go('#arqueros'); return; }
+  const shots=allShots(a.id), sessions=sessionsOf(a.id);
+  const avg=shots.length?mean(shots.map(s=>scoreNum(s.score))):NaN;
+  const best=shots.length?Math.max(...shots.map(s=>scoreNum(s.score))):NaN;
+  const sd=std(shots.map(s=>scoreNum(s.score)));
+  const dist=scoreDist(shots);
+  const distItems=SCORES.filter(lb=>dist[lb]>0).map(lb=>({label:lb,value:dist[lb],color:lb==='X'||lb==='10'?'var(--gold)':lb==='M'?'var(--bad)':'var(--acc)'}));
+  const evoItems=sessions.map(g=>({label:'S'+g.n,value:+(isNum(g.avg)?g.avg.toFixed(1):0),color:'var(--acc2)'}));
+  const bestShots=shots.slice().sort((x,y)=>scoreNum(y.score)-scoreNum(x.score)).slice(0,3);
+  app.innerHTML=`
+  <div class="topbar"><button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>Historial · ${esc(a.name)}</h2><p>${BOW_LABEL[a.bow]||''} · ${shots.length} tiro${shots.length===1?'':'s'}</p></div>
+    <span class="pill who" data-go="arqueros" title="Cambiar de arquero">${esc(a.name)}</span></div>
+  ${!shots.length?`<p class="note">Este arquero aún no tiene tiros registrados. Entrena desde la pantalla de Recurvo o Compuesto para empezar a construir su historial.</p>`:`
+  <div class="card"><h4>Resumen</h4><div class="metrics">
+    <div class="m"><div class="mv">${shots.length}</div><div class="ml">Tiros</div></div>
+    <div class="m"><div class="mv">${sessions.length}</div><div class="ml">Sesiones</div></div>
+    <div class="m"><div class="mv">${isNum(avg)?avg.toFixed(1):'–'}</div><div class="ml">Puntaje medio</div></div>
+    <div class="m"><div class="mv">${isNum(best)?(best===10?'X/10':best):'–'}</div><div class="ml">Mejor</div></div>
+    <div class="m wide"><div class="mv">± ${isNum(sd)?sd.toFixed(1):'–'} <small>pts</small></div><div class="ml">Consistencia (desviación del puntaje)</div></div>
+  </div></div>
+  <div class="card"><h4>Distribución de puntajes</h4>${bars(distItems)}</div>
+  ${sessions.length>1?`<div class="card"><h4>Evolución (media por sesión)</h4>${bars(evoItems)}</div>`:''}
+  <div class="card"><h4>Mejores tiros</h4><ul class="fb">${bestShots.map(s=>`<li>
+    <span class="d" style="background:var(--gold)"></span>
+    <span><b>${s.score}</b> · ${s.bow==='compound'?'Compuesto':'Recurvo'} · ${fmtDate(s.sessionTs||s.ts)}
+    ${isNum(s.f&&s.f.bow_elbow)?' · codo arco '+Math.round(s.f.bow_elbow)+'°':''}</span></li>`).join('')}</ul></div>
+  <div class="card"><h4>Sesiones</h4><table><thead><tr><th>#</th><th>Fecha</th><th>Modalidad</th><th>Tiros</th><th>Media</th><th>Mejor</th></tr></thead>
+    <tbody>${sessions.slice().reverse().map(g=>`<tr><td>${g.n}</td><td>${fmtDate(g.ts)}${g.legacy?' ·ant.':''}</td>
+      <td>${[...g.bows].map(b=>b==='compound'?'C':'R').join('/')}</td><td>${g.shots.length}</td>
+      <td>${isNum(g.avg)?g.avg.toFixed(1):'–'}</td><td>${g.best===10?'X/10':g.best}</td></tr>`).join('')}</tbody></table></div>
+  ${sessions.length>=2?`<div class="card"><h4>Comparar dos sesiones</h4>
+    <div class="inputs" style="margin-bottom:10px">
+      <select id="cmpA" style="flex:1;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px">
+        ${sessions.map(g=>`<option value="${g.id}">S${g.n} · ${fmtDate(g.ts)}</option>`).join('')}</select>
+      <select id="cmpB" style="flex:1;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px">
+        ${sessions.map(g=>`<option value="${g.id}"${g.n===sessions.length?' selected':''}>S${g.n} · ${fmtDate(g.ts)}</option>`).join('')}</select>
+    </div><div id="cmpout"></div></div>`:''}
+  <div class="card"><h4>Exportar</h4><div class="inputs">
+    <button class="btn ghost" id="csv">Descargar CSV</button>
+    <button class="btn ghost" id="pdf">Informe PDF</button></div></div>`}`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+  const who=app.querySelector('.who');if(who)who.onclick=()=>go('#arqueros');
+  const csv=app.querySelector('#csv');if(csv)csv.onclick=()=>exportCSV(a.id);
+  const pdf=app.querySelector('#pdf');if(pdf)pdf.onclick=()=>exportPDF(a.id);
+  const cA=app.querySelector('#cmpA'),cB=app.querySelector('#cmpB');
+  if(cA&&cB){ const draw=()=>renderCompare(a.id,cA.value,cB.value);
+    cA.onchange=draw; cB.onchange=draw; draw(); }
+}
+function renderCompare(id,aId,bId){
+  const out=app.querySelector('#cmpout'); if(!out)return;
+  const sessions=sessionsOf(id); const A=sessions.find(s=>s.id===aId), B=sessions.find(s=>s.id===bId);
+  if(!A||!B||A.id===B.id){out.innerHTML='<p class="howto">Elige dos sesiones distintas.</p>';return;}
+  const all=allShots(id);
+  const rows=[];
+  for(const F of ARCH_FEATS){ const va=mean(A.shots.map(s=>s.f&&s.f[F.k])), vb=mean(B.shots.map(s=>s.f&&s.f[F.k]));
+    if(!isNum(va)||!isNum(vb))continue; const d=vb-va, sdv=std(all.map(s=>s.f&&s.f[F.k]))||1e-6;
+    rows.push({F,d,z:Math.abs(d)/sdv,mag:F.unit==='cm'?Math.abs(d)*SW_CM:Math.abs(d),dir:d>=0?F.pos:F.neg}); }
+  rows.sort((x,y)=>y.z-x.z);
+  const top=rows.slice(0,5);
+  out.innerHTML=`<p style="font-size:12.5px;color:var(--muted);margin:0 0 8px">De S${A.n} (media ${isNum(A.avg)?A.avg.toFixed(1):'–'}) a S${B.n} (media ${isNum(B.avg)?B.avg.toFixed(1):'–'}). Principales cambios técnicos:</p>
+    ${top.length?`<ul class="fb">${top.map(x=>`<li><span class="d" style="background:${x.F.color}"></span>
+      <span><b>${x.F.label}</b>: ${x.mag.toFixed(x.F.unit==='°'?0:1)}${x.F.unit} ${x.dir}</span></li>`).join('')}</ul>`
+      :'<p class="howto">No hay datos técnicos suficientes para comparar.</p>'}`;
+}
+
+/* ============================================================================
+   RECOMENDACIONES AUTOMÁTICAS + OBJETIVOS (Fase 10)
+   Cada recomendación explica: qué se detectó, en qué fase, qué medición lo
+   respalda, comparación con el propio patrón (y con referencias profesionales,
+   pendiente), confianza, aspecto a trabajar y evolución. 1–2 por arquero.
+   No produce recomendaciones si no hay datos/calidad suficientes.
+============================================================================ */
+// Fases por modalidad (Fase 11): recurvo y compuesto no comparten "técnica ideal".
+function phaseOf(k,bow){
+  const common={ bow_elbow:'Brazo de arco', bow_height:'Brazo de arco', grip_angle:'Empuñadura', shoulder_tilt:'Postura / alineación' };
+  if(common[k])return common[k];
+  if(bow==='compound') return ({ draw_back:'Llegada al anclaje', draw_height:'Llegada al anclaje', draw_elbow:'Llegada al anclaje',
+    anchor:'Anclaje', peep_eye:'Apuntado / visor', head_tilt:'Apuntado' })[k]||'—';
+  return ({ draw_back:'Apertura / expansión', draw_height:'Apertura / expansión', draw_elbow:'Expansión (espalda)',
+    anchor:'Anclaje', peep_eye:'Encare / alineación', head_tilt:'Encare' })[k]||'—';
+}
+// Ponderaciones por modalidad: qué pesa más en cada arco.
+const BOW_WEIGHTS={
+  recurve:{ bow_elbow:1.2, bow_height:1.0, grip_angle:0.9, draw_back:1.3, draw_height:1.0, anchor:1.3, peep_eye:0.8, head_tilt:1.0, draw_elbow:1.3, shoulder_tilt:1.2 },
+  compound:{ bow_elbow:1.0, bow_height:1.1, grip_angle:1.2, draw_back:1.0, draw_height:1.0, anchor:1.3, peep_eye:1.3, head_tilt:1.1, draw_elbow:0.9, shoulder_tilt:1.0 }
+};
+// El compuesto valora más la estabilidad/consistencia del apuntado.
+const CV_WEIGHT={ recurve:0.5, compound:0.9 };
+const BOW_FOCUS={
+  recurve:'En recurvo se prioriza la apertura/expansión, el anclaje y el uso de espalda.',
+  compound:'En compuesto se prioriza la estabilidad de apuntado, el anclaje y el visor/peep.'
+};
+function modalityOf(athlete,valid){
+  if(athlete&&(athlete.bow==='recurve'||athlete.bow==='compound'))return athlete.bow;
+  const cnt={recurve:0,compound:0}; (valid||[]).forEach(s=>{if(cnt[s.bow]!=null)cnt[s.bow]++;});
+  return cnt.compound>cnt.recurve?'compound':'recurve';
+}
+const DRILL_OF={
+  bow_elbow:'Trabaja la rotación y estabilidad del codo del brazo de arco (banda y hombro).',
+  bow_height:'Busca una altura del brazo de arco repetible desde el encaro.',
+  grip_angle:'Relaja la empuñadura con la muñeca neutra; no agarres el arco.',
+  draw_back:'Completa la apertura hasta el anclaje con expansión continua.',
+  draw_height:'Mantén la línea de tracción a la misma altura en cada tiro.',
+  draw_elbow:'Alinea el codo de cuerda con la flecha (uso de espalda).',
+  anchor:'Refuerza un punto de anclaje fijo y comprobable en la cara.',
+  peep_eye:'Cuida la alineación ojo–mira/peep antes de soltar.',
+  head_tilt:'Mantén la cabeza erguida y en la misma posición cada vez.',
+  shoulder_tilt:'Nivela los hombros y estabiliza la postura base.' };
+
+function proRefFor(bow,k){
+  const cands=AV.prorefs.filter(p=>p.f&&isNum(p.f[k])&&(bow==='ambos'||!p.bow||p.bow==='ambos'||p.bow===bow));
+  cands.sort((a,b)=>(b.nShots||0)-(a.nShots||0));
+  return cands[0]||null;
+}
+function proRefText(athleteBow,F,habit){
+  const ref=proRefFor(athleteBow,F.k);
+  if(!ref) return AV.prorefs.length?'No hay una referencia profesional de esta modalidad con este dato.':'Aún no hay referencias profesionales (añádelas en la biblioteca para activar esta comparación).';
+  if(!isNum(habit)) return `Referencia ${ref.name}: ${fmtFeat(ref.f[F.k],F)}. Orientativo: no es un patrón universal.`;
+  const dif=Math.abs((F.unit==='cm'?SW_CM:1)*(ref.f[F.k]-habit));
+  return `${ref.name} (${BOW_LABEL[ref.bow]||'—'}): ${fmtFeat(ref.f[F.k],F)} · tú (habitual): ${fmtFeat(habit,F)} — dif. ${dif.toFixed(F.unit==='°'?0:1)}${F.unit}. Orientativo: no es un patrón universal.`;
+}
+
+function fmtFeat(v,F){ return (F.unit==='cm'?(v*SW_CM):v).toFixed(F.unit==='°'?0:1)+F.unit; }
+function featureTrend(shots,k){
+  const sh=shots.filter(s=>s.f&&isNum(s.f[k]));
+  if(sh.length<6) return 'Aún pocos datos para evaluar la evolución.';
+  const third=Math.max(2,Math.floor(sh.length/3));
+  const early=mean(sh.slice(0,third).map(s=>s.f[k])), late=mean(sh.slice(-third).map(s=>s.f[k]));
+  const sdv=std(sh.map(s=>s.f[k]))||1e-9, dz=(late-early)/sdv;
+  if(Math.abs(dz)<0.3) return 'Estable entre tus primeros y últimos tiros.';
+  return 'Ha cambiado '+(Math.abs(dz)<0.8?'ligeramente':'notablemente')+' entre tus primeros y últimos tiros.';
+}
+function buildRecommendations(id){
+  const shots=allShots(id).filter(s=>s.f);
+  const valid=shots.filter(s=>{let c=0;for(const F of ARCH_FEATS)if(isNum(s.f[F.k]))c++;return c>=5;});
+  if(valid.length<8) return {ok:false, reason:'need-data', have:valid.length, need:8};
+  const mb=modalityOf(athleteById(id),valid);
+  const W=BOW_WEIGHTS[mb]||{}, cvW=CV_WEIGHT[mb]||0.5;
+  const good=weightedRef(valid), habit=meanRef(valid);
+  const corMap=Object.fromEntries(archCorrelations(valid).map(c=>[c.F.k,c.r]));
+  const cands=[];
+  for(const F of ARCH_FEATS){
+    const vals=valid.map(s=>s.f[F.k]); const sd=std(vals), m=mean(vals);
+    if(!isNum(sd)||!isNum(m)) continue;
+    const r=corMap[F.k], rAbs=isNum(r)?Math.abs(r):0;
+    const cv=sd/(F.unit==='°'?(Math.abs(m)||1):(Math.abs(m)||0.1));
+    const drift=(isNum(good[F.k])&&isNum(habit[F.k])&&sd>1e-9)?(habit[F.k]-good[F.k])/sd:0;
+    const w=W[F.k]||1;
+    const priority=(rAbs*2+Math.abs(drift)+Math.min(cv,2)*cvW)*w;
+    cands.push({F,sd,m,r,drift,cv,priority,good:good[F.k],habit:habit[F.k]});
+  }
+  cands.sort((a,b)=>b.priority-a.priority);
+  const picks=cands.filter(c=>c.priority>0.5).slice(0,2);
+  return {ok:true, nShots:valid.length, modality:mb, recos:picks.map(c=>makeReco(id,c,valid.length,valid,mb))};
+}
+function makeReco(id,c,n,valid,mb){
+  const F=c.F, unit=F.unit, rAbs=isNum(c.r)?Math.abs(c.r):0;
+  let detected, dir='';
+  if(rAbs>=0.4){ dir=c.r>0?F.pos:F.neg;
+    detected=`En tus tiros, ${F.label.toLowerCase()} «${dir}» se asocia con mejor puntaje.`; }
+  else if(Math.abs(c.drift)>=0.5){ dir=c.drift>0?F.neg:F.pos;
+    detected=`Tu ${F.label.toLowerCase()} habitual se aleja del de tus mejores tiros.`; }
+  else { detected=`Tu ${F.label.toLowerCase()} varía entre tiros (poca consistencia).`; }
+  const nConf=clamp((n-8)/22,0,1);
+  const sigConf=clamp(rAbs*0.8+Math.min(Math.abs(c.drift),2)/2*0.5+0.2,0,1);
+  const conf=Math.round(clamp(0.35+0.4*nConf+0.45*sigConf,0,1)*100);
+  const driftMag=(isNum(c.good)&&isNum(c.habit))?Math.abs((unit==='cm'?SW_CM:1)*(c.habit-c.good)):NaN;
+  return {
+    key:id+'::'+F.k, athleteId:id, feature:F.k, label:F.label, color:F.color,
+    phase:phaseOf(F.k,mb)||'—',
+    detected,
+    measure:`Variabilidad ± ${(unit==='cm'?c.sd*SW_CM:c.sd).toFixed(unit==='°'?0:1)}${unit}`+(isNum(c.r)?` · r con puntaje = ${c.r.toFixed(2)}`:''),
+    vsOwn:(isNum(c.good)&&isNum(c.habit))?`Mejores tiros: ${fmtFeat(c.good,F)} · habitual: ${fmtFeat(c.habit,F)} (dif. ${driftMag.toFixed(unit==='°'?0:1)}${unit}).`:'Sin referencia suficiente.',
+    vsPro:proRefText((athleteById(id)||{}).bow||'ambos',F,c.habit),
+    confidence:conf, confLabel:conf>=70?'Alta':conf>=45?'Media':'Baja',
+    work:(dir?`Objetivo: ${dir}. `:'')+(DRILL_OF[F.k]||'Trabaja la consistencia de este gesto.'),
+    evolution:featureTrend(valid,F.k)
+  };
+}
+
+let _recoDraft=null; // key en edición
+function renderRecos(){
+  const a=activeAthlete();
+  if(!a){ app.innerHTML=`<div class="topbar"><button class="back">‹</button><div class="tt"><h2>Recomendaciones</h2><p>Sin arquero</p></div></div>
+    <div class="card"><h4>Elige un arquero</h4><button class="btn primary" id="toarq" style="justify-content:center;margin-top:10px">Ir a «Mis arqueros»</button></div>`;
+    app.querySelector('.back').onclick=()=>go('#inicio'); app.querySelector('#toarq').onclick=()=>go('#arqueros'); return; }
+  const res=buildRecommendations(a.id);
+  const confColor=(l)=>l==='Alta'?'var(--ok)':l==='Media'?'var(--warn)':'var(--bad)';
+  let cards='';
+  if(!res.ok){
+    cards=`<div class="card"><h4>Aún no hay recomendaciones</h4>
+      <p class="howto">Para dar recomendaciones fiables hacen falta al menos ${res.need} tiros con buena detección. Llevas <b>${res.have}</b>. Registra más tiros (con buena calidad de cámara) y vuelve.</p></div>`;
+  } else {
+    const visibles=res.recos.filter(r=>{const st=AV.recostate[r.key];return !(st&&st.status==='discarded');});
+    if(!visibles.length){
+      cards=`<div class="card"><h4>Sin recomendaciones activas</h4>
+        <p class="howto">Descartaste las recomendaciones actuales. Se recalculan con cada nuevo tiro que registres.</p></div>`;
+    }
+    for(const r of visibles){
+      const st=AV.recostate[r.key]||{};
+      const accepted=st.status==='accepted', edited=st.status==='edited';
+      const detText=edited&&st.text?st.text:r.detected;
+      if(_recoDraft===r.key){
+        cards+=`<div class="card"><h4 style="color:${r.color}">${r.label} <span class="badge">${r.phase}</span></h4>
+          <textarea id="rdraft" rows="3" style="width:100%;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:11px;padding:11px;font-family:inherit;font-size:14px">${esc(detText)}</textarea>
+          <div class="inputs" style="margin-top:10px">
+            <button class="btn primary" data-save="${r.key}" style="justify-content:center">Guardar</button>
+            <button class="btn ghost" data-cancel="1">Cancelar</button></div></div>`;
+        continue;
+      }
+      cards+=`<div class="card">
+        <h4 style="color:${r.color}">${r.label} <span class="badge">${r.phase}</span>${accepted?' <span class="badge" style="color:var(--ok);border-color:var(--ok)">aceptada</span>':''}${edited?' <span class="badge">editada</span>':''}</h4>
+        <ul class="fb" style="margin-bottom:12px">
+          <li><span class="d info"></span><span><b>Qué se detectó:</b> ${esc(detText)}</span></li>
+          <li><span class="d info"></span><span><b>Medición:</b> ${r.measure}</span></li>
+          <li><span class="d info"></span><span><b>Vs tu patrón:</b> ${r.vsOwn}</span></li>
+          <li><span class="d info"></span><span><b>Vs profesionales:</b> <span style="color:var(--muted2)">${r.vsPro}</span></span></li>
+          <li><span class="d" style="background:${confColor(r.confLabel)}"></span><span><b>Confianza:</b> ${r.confLabel} (${r.confidence}%)</span></li>
+          <li><span class="d warn"></span><span><b>A trabajar:</b> ${esc(r.work)}</span></li>
+          <li><span class="d info"></span><span><b>Evolución:</b> ${esc(r.evolution)}</span></li>
+        </ul>
+        <div class="inputs">
+          ${accepted?'':`<button class="mini" data-acc="${r.key}" style="border-color:var(--ok);color:var(--ok)">Aceptar</button>`}
+          <button class="mini" data-edit="${r.key}">Editar</button>
+          <button class="mini" data-disc="${r.key}" style="color:var(--bad)">Descartar</button>
+          <button class="mini" data-goal="${r.key}">→ Objetivo</button>
+        </div></div>`;
+    }
+  }
+  // Objetivos
+  const goals=AV.goals.filter(g=>g.athleteId===a.id).sort((x,y)=>(x.done===y.done?(y.created||0)-(x.created||0):(x.done?1:-1)));
+  const goalsHtml=`<div class="section-title">Objetivos de ${esc(a.name)}</div>
+    <div class="card"><div class="inputs" style="margin-bottom:${goals.length?'12px':'0'}">
+      <input id="gtext" placeholder="Nuevo objetivo…" style="flex:1;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:11px;padding:11px">
+      <button class="btn ghost" id="gadd" style="flex:0 0 auto">Añadir</button></div>
+      ${goals.length?`<ul class="fb">${goals.map(g=>`<li style="${g.done?'opacity:.6':''}">
+        <input type="checkbox" class="gchk" data-id="${g.id}" ${g.done?'checked':''} style="margin-top:3px;accent-color:var(--acc)">
+        <span style="flex:1;${g.done?'text-decoration:line-through':''}">${esc(g.text)}</span>
+        <button class="mini gdel" data-id="${g.id}" style="color:var(--bad)">✕</button></li>`).join('')}</ul>`:''}
+    </div>`;
+  app.innerHTML=`
+  <div class="topbar"><button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>Recomendaciones · ${esc(a.name)}</h2><p>${BOW_LABEL[a.bow]||''}</p></div>
+    <span class="pill who" data-go="arqueros">${esc(a.name)}</span></div>
+  ${res.ok?`<p class="note" style="margin-top:0">Prioridad: 1–2 aspectos por arquero. ${BOW_FOCUS[res.modality]||''} Las recomendaciones indican <b>asociaciones</b> con tu puntaje, no causas; úsalas como guía.</p>`:''}
+  ${cards}
+  ${goalsHtml}`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+  const who=app.querySelector('.who');if(who)who.onclick=()=>go('#arqueros');
+  const byRecoKey=(k)=>res.ok&&res.recos.find(r=>r.key===k);
+  app.querySelectorAll('[data-acc]').forEach(b=>b.onclick=async()=>{const r=byRecoKey(b.dataset.acc);await AV.putRecoState({key:b.dataset.acc,athleteId:a.id,status:'accepted',label:r&&r.label});renderRecos();});
+  app.querySelectorAll('[data-disc]').forEach(b=>b.onclick=async()=>{await AV.putRecoState({key:b.dataset.disc,athleteId:a.id,status:'discarded'});renderRecos();});
+  app.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{_recoDraft=b.dataset.edit;renderRecos();});
+  app.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>{_recoDraft=null;renderRecos();});
+  app.querySelectorAll('[data-save]').forEach(b=>b.onclick=async()=>{const t=app.querySelector('#rdraft').value.trim();
+    await AV.putRecoState({key:b.dataset.save,athleteId:a.id,status:'edited',text:t});_recoDraft=null;renderRecos();});
+  app.querySelectorAll('[data-goal]').forEach(b=>b.onclick=async()=>{const r=byRecoKey(b.dataset.goal);if(!r)return;
+    await AV.putGoal({id:uid(),athleteId:a.id,text:r.label+': '+r.work,feature:r.feature,done:false,created:Date.now()});renderRecos();});
+  const gadd=app.querySelector('#gadd'),gtext=app.querySelector('#gtext');
+  if(gadd)gadd.onclick=async()=>{const t=gtext.value.trim();if(!t)return;await AV.putGoal({id:uid(),athleteId:a.id,text:t,done:false,created:Date.now()});renderRecos();};
+  if(gtext)gtext.onkeydown=(e)=>{if(e.key==='Enter')gadd.click();};
+  app.querySelectorAll('.gchk').forEach(c=>c.onchange=async()=>{const g=AV.goals.find(x=>x.id===c.dataset.id);if(g){g.done=c.checked;g.doneTs=c.checked?Date.now():null;await AV.putGoal(g);}renderRecos();});
+  app.querySelectorAll('.gdel').forEach(b=>b.onclick=async()=>{await AV.removeGoal(b.dataset.id);renderRecos();});
+}
+
+/* ============================================================================
+   BIBLIOTECA DE ARQUEROS PROFESIONALES (Fase 8)
+   Referencias técnicas externas (métricas en el mismo espacio de características
+   que la app) para comparar — nunca como patrón universal. Se pueden crear desde
+   un arquero, analizando un video autorizado o importando un JSON.
+============================================================================ */
+function athleteFeatureVector(id){
+  const shots=allShots(id).filter(s=>s.f);
+  const valid=shots.filter(s=>{let c=0;for(const F of ARCH_FEATS)if(isNum(s.f[F.k]))c++;return c>=5;});
+  if(!valid.length)return null;
+  const cnt={recurve:0,compound:0}; valid.forEach(s=>cnt[s.bow]=(cnt[s.bow]||0)+1);
+  const bow=cnt.compound>cnt.recurve?'compound':'recurve';
+  return {f:weightedRef(valid), nShots:valid.length, bow};
+}
+async function analyzeProVideo(fileObj,onMsg){
+  await getLandmarker(onMsg);
+  const vid=document.createElement('video'); vid.playsInline=true; vid.muted=true;
+  vid.style.position='fixed'; vid.style.left='-9999px'; vid.style.width='320px'; document.body.appendChild(vid);
+  vid.src=URL.createObjectURL(fileObj);
+  try{
+    await new Promise((res,rej)=>{vid.onloadedmetadata=res;vid.onerror=()=>rej(new Error('No se pudo leer el video.'));});
+    await vid.play().catch(()=>{}); vid.pause();
+    const data=await processMedia({video:vid,mode:'file',maxSeconds:90,targetFps:15});
+    if(!data.frames.some(f=>f.lm)) throw new Error('No se detectó ninguna persona en el video.');
+    const shots=detectArcheryShots(data);
+    if(!shots.length) throw new Error('No se detectaron tiros en el video.');
+    const f={}; for(const F of ARCH_FEATS){ const vals=shots.map(s=>s.feat.f[F.k]).filter(isNum); if(vals.length)f[F.k]=mean(vals); }
+    return {f, nShots:shots.length};
+  } finally { URL.revokeObjectURL(vid.src); vid.remove(); }
+}
+function proFromImport(obj){
+  // admite: export de referencia (f), o export de arquero (athlete+archery)
+  if(obj&&obj.f&&typeof obj.f==='object') return {f:obj.f, nShots:obj.nShots||0, bow:obj.bow};
+  if(obj&&obj.proref&&obj.proref.f) return {f:obj.proref.f, nShots:obj.proref.nShots||0, bow:obj.proref.bow, name:obj.proref.name};
+  if(obj&&obj.archery){ const shots=[];
+    for(const b of ['recurve','compound']){ const s=obj.archery[b]; if(s&&s.shots)for(const sh of s.shots)if(sh.f)shots.push(Object.assign({bow:b},sh)); }
+    const valid=shots.filter(s=>{let c=0;for(const F of ARCH_FEATS)if(isNum(s.f[F.k]))c++;return c>=5;});
+    if(valid.length){ const cnt={recurve:0,compound:0}; valid.forEach(s=>cnt[s.bow]++);
+      return {f:weightedRef(valid), nShots:valid.length, bow:cnt.compound>cnt.recurve?'compound':'recurve', name:obj.athlete&&obj.athlete.name}; } }
+  return null;
+}
+function exportProRef(p){
+  const blob=new Blob([JSON.stringify({app:'ArqueryVision',type:'proref',version:1,proref:p},null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url; link.download='referencia-'+((p.name||'pro').replace(/[^\w\-]+/g,'_'))+'.json';
+  document.body.appendChild(link); link.click(); link.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+
+let _proForm=null; // null => lista; 'new' o id => formulario
+function renderPros(){
+  if(_proForm){ renderProForm(_proForm==='new'?null:AV.prorefs.find(p=>p.id===_proForm)); return; }
+  const refs=AV.prorefs.slice().sort((a,b)=>(b.updated||0)-(a.updated||0));
+  const card=(p)=>{ const init=(p.name||'?').trim().charAt(0).toUpperCase(); const nf=p.f?Object.keys(p.f).filter(k=>isNum(p.f[k])).length:0;
+    return `<div class="arq" data-id="${p.id}">
+      <div class="avatar" style="background:linear-gradient(145deg,var(--gold),#d9a441)">${init}</div>
+      <div class="arqinfo"><b>${esc(p.name)}</b>
+        <small>${BOW_LABEL[p.bow]||'—'}${p.source?' · '+esc(p.source):''} · ${nf?nf+' métricas':'sin métricas'}${p.nShots?' ('+p.nShots+' tiros)':''}</small></div>
+      <div class="arqact">
+        ${nf?`<button class="mini cmp" data-id="${p.id}">Comparar</button>`:''}
+        <button class="mini ed" data-id="${p.id}">Editar</button></div></div>`; };
+  app.innerHTML=`
+  <div class="topbar"><button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>Arqueros profesionales</h2><p>${refs.length} referencia${refs.length===1?'':'s'}</p></div></div>
+  <button class="btn primary" id="new" style="justify-content:center;margin-bottom:14px">+ Nueva referencia</button>
+  ${refs.length?`<div class="arqlist">${refs.map(card).join('')}</div>`
+    :`<p class="note">Aún no hay referencias profesionales. Añade una desde un arquero destacado, analizando un video autorizado o importando un archivo.</p>`}
+  <div id="procmp"></div>
+  <p class="note">Las referencias son orientativas: compara deportistas de la misma modalidad y ten en cuenta sus diferencias físicas y técnicas. No son patrones universales.</p>`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+  app.querySelector('#new').onclick=()=>{_proForm='new';renderPros();};
+  app.querySelectorAll('.ed').forEach(b=>b.onclick=()=>{_proForm=b.dataset.id;renderPros();});
+  app.querySelectorAll('.cmp').forEach(b=>b.onclick=()=>renderProCompare(b.dataset.id));
+}
+function renderProCompare(refId){
+  const out=app.querySelector('#procmp'); if(!out)return;
+  const ref=AV.prorefs.find(p=>p.id===refId); const a=activeAthlete();
+  if(!ref)return;
+  if(!a){ out.innerHTML=`<div class="card"><h4>Comparar con ${esc(ref.name)}</h4><p class="howto">Selecciona un arquero activo (en «Mis arqueros») para compararlo con esta referencia.</p></div>`; out.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+  const av=athleteFeatureVector(a.id);
+  const diffBow = a.bow!=='ambos' && ref.bow && ref.bow!=='ambos' && a.bow!==ref.bow;
+  let body;
+  if(!av){ body=`<p class="howto">${esc(a.name)} aún no tiene suficientes tiros para comparar.</p>`; }
+  else {
+    const rows=[];
+    for(const F of ARCH_FEATS){ const rv=ref.f&&ref.f[F.k], mv=av.f[F.k];
+      if(!isNum(rv)||!isNum(mv))continue; const d=mv-rv, sdv=1;
+      rows.push({F,mag:(F.unit==='cm'?SW_CM:1)*Math.abs(d), dir:d>=0?F.pos:F.neg, mine:mv, pro:rv}); }
+    rows.sort((x,y)=>y.mag/(y.F.unit==='cm'?SW_CM:1)-x.mag/(x.F.unit==='cm'?SW_CM:1));
+    body=`${diffBow?`<p class="howto" style="color:var(--warn)">Atención: ${esc(a.name)} es ${BOW_LABEL[a.bow]} y la referencia es ${BOW_LABEL[ref.bow]}. La comparación entre modalidades distintas es poco informativa.</p>`:''}
+    <ul class="fb">${rows.slice(0,6).map(x=>`<li><span class="d" style="background:${x.F.color}"></span>
+      <span><b>${x.F.label}</b>: tú ${fmtFeat(x.mine,x.F)} vs ${esc(ref.name)} ${fmtFeat(x.pro,x.F)} — dif. ${x.mag.toFixed(x.F.unit==='°'?0:1)}${x.F.unit}, tú ${x.dir}</span></li>`).join('')}</ul>
+    <p class="howto" style="color:var(--muted2)">Orientativo: diferencias físicas y de estilo pueden justificar estas distancias.</p>`;
+  }
+  out.innerHTML=`<div class="card"><h4>${esc(a.name)} vs ${esc(ref.name)}</h4>${body}</div>`;
+  out.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function renderProForm(p){
+  const isNew=!p, d=p||{bow:'recurve'};
+  let f=p&&p.f?Object.assign({},p.f):null, nShots=p?p.nShots:0, err='';
+  const athletesWithData=AV.athletes.filter(x=>!x.archived&&athleteFeatureVector(x.id));
+  app.innerHTML=`
+  <div class="topbar"><button class="back">‹</button>
+    <div class="tt"><h2>${isNew?'Nueva referencia':'Editar referencia'}</h2><p>Arquero profesional</p></div></div>
+  <div class="card">
+    <label class="fld"><span>Nombre *</span><input id="p_name" value="${(d.name||'').replace(/"/g,'&quot;')}" placeholder="Ej. Kim Woojin"></label>
+    <label class="fld"><span>Modalidad</span><select id="p_bow">
+      <option value="recurve"${d.bow==='recurve'?' selected':''}>Recurvo</option>
+      <option value="compound"${d.bow==='compound'?' selected':''}>Compuesto</option></select></label>
+    <label class="fld"><span>Fuente / video autorizado</span><input id="p_src" value="${(d.source||'').replace(/"/g,'&quot;')}" placeholder="Ej. World Archery (YouTube), con permiso"></label>
+    <label class="fld"><span>Vista de cámara</span><input id="p_cam" value="${(d.cameraView||'').replace(/"/g,'&quot;')}" placeholder="Ej. perfil derecho"></label>
+    <label class="fld"><span>Anotaciones del entrenador</span><textarea id="p_notes" rows="2">${esc(d.notes||'')}</textarea></label>
+    <div class="section-title" style="margin:6px 0 8px">Métricas de referencia</div>
+    <div id="pmetr" style="font-size:12.5px;color:var(--muted);margin-bottom:10px"></div>
+    <div class="inputs" style="flex-wrap:wrap">
+      ${athletesWithData.length?`<button class="btn ghost" id="fromath">Desde un arquero</button>`:''}
+      <button class="btn ghost" id="fromvid">Analizar video</button>
+      <button class="btn ghost" id="fromjson">Importar JSON</button>
+    </div>
+    <div id="fromath_box" class="hidden" style="margin-top:10px"></div>
+    <input id="vidf" type="file" accept="video/*" class="hidden">
+    <input id="jsonf" type="file" accept="application/json,.json" class="hidden">
+    <div id="load" class="loader hidden"><span class="spin"></span><span id="loadtxt">…</span></div>
+    <div class="err hidden" id="perr" style="margin-top:10px"></div>
+    <button class="btn primary" id="psave" style="justify-content:center;margin-top:14px">${isNew?'Guardar referencia':'Guardar cambios'}</button>
+    ${isNew?'':`<div class="inputs" style="margin-top:10px">
+      <button class="btn ghost" id="pexp">Exportar</button>
+      <button class="btn ghost" id="pdel" style="flex:0 0 auto;color:var(--bad)">Eliminar</button></div>`}
+  </div>`;
+  const metr=app.querySelector('#pmetr');
+  const paintMetr=()=>{ const nf=f?Object.keys(f).filter(k=>isNum(f[k])).length:0;
+    metr.innerHTML=nf?`✓ ${nf} métricas cargadas${nShots?' ('+nShots+' tiros)':''}.`:'Sin métricas: se guardará solo la ficha. Puedes añadirlas más tarde.'; };
+  paintMetr();
+  app.querySelector('.back').onclick=()=>{_proForm=null;renderPros();};
+  const perr=app.querySelector('#perr'); const showPErr=(m)=>{perr.textContent=m;perr.classList.remove('hidden');};
+  // desde arquero
+  const fa=app.querySelector('#fromath'), fab=app.querySelector('#fromath_box');
+  if(fa)fa.onclick=()=>{ fab.classList.toggle('hidden');
+    fab.innerHTML=`<label class="fld"><span>Arquero base (usa sus mejores tiros)</span>
+      <select id="athsel">${athletesWithData.map(x=>`<option value="${x.id}">${esc(x.name)} (${shotCount(x.id)} tiros)</option>`).join('')}</select></label>
+      <button class="btn ghost" id="athuse">Usar sus métricas</button>`;
+    fab.querySelector('#athuse').onclick=()=>{ const v=athleteFeatureVector(fab.querySelector('#athsel').value);
+      if(!v){showPErr('Ese arquero no tiene suficientes tiros.');return;} f=v.f; nShots=v.nShots;
+      app.querySelector('#p_bow').value=v.bow; paintMetr(); fab.classList.add('hidden'); }; };
+  // analizar video
+  const vidf=app.querySelector('#vidf');
+  app.querySelector('#fromvid').onclick=()=>vidf.click();
+  vidf.onchange=async()=>{ const file=vidf.files[0]; if(!file)return;
+    const load=app.querySelector('#load'),lt=app.querySelector('#loadtxt'); load.classList.remove('hidden');
+    try{ const r=await analyzeProVideo(file,(m)=>{lt.textContent=m;}); f=r.f; nShots=r.nShots; paintMetr(); }
+    catch(e){ showPErr('No se pudo analizar: '+(e&&e.message?e.message:e)); }
+    finally{ load.classList.add('hidden'); } };
+  // importar json
+  const jf=app.querySelector('#jsonf');
+  app.querySelector('#fromjson').onclick=()=>jf.click();
+  jf.onchange=()=>{ const file=jf.files[0]; if(!file)return; const rd=new FileReader();
+    rd.onload=()=>{ try{ const obj=JSON.parse(rd.result); const r=proFromImport(obj);
+      if(!r||!r.f||!Object.keys(r.f).length){showPErr('El archivo no contiene métricas reconocibles.');return;}
+      f=r.f; nShots=r.nShots||0; if(r.bow)app.querySelector('#p_bow').value=r.bow;
+      if(r.name&&!app.querySelector('#p_name').value)app.querySelector('#p_name').value=r.name; paintMetr(); }
+      catch(e){ showPErr('No se pudo leer el JSON.'); } };
+    rd.readAsText(file); };
+  // guardar
+  app.querySelector('#psave').onclick=async()=>{
+    const name=app.querySelector('#p_name').value.trim();
+    if(!name){showPErr('Escribe el nombre de la referencia.');return;}
+    const obj=p?Object.assign({},p):{id:uid(),created:Date.now()};
+    obj.name=name; obj.bow=app.querySelector('#p_bow').value;
+    obj.source=app.querySelector('#p_src').value.trim()||undefined;
+    obj.cameraView=app.querySelector('#p_cam').value.trim()||undefined;
+    obj.notes=app.querySelector('#p_notes').value.trim()||undefined;
+    obj.f=f&&Object.keys(f).length?f:undefined; obj.nShots=nShots||undefined; obj.origin=obj.origin||'manual';
+    await AV.putProRef(obj); _proForm=null; renderPros();
+  };
+  const pexp=app.querySelector('#pexp'); if(pexp)pexp.onclick=()=>exportProRef(p);
+  const pdel=app.querySelector('#pdel'); if(pdel)pdel.onclick=async()=>{ if(confirm('¿Eliminar la referencia '+p.name+'?')){await AV.removeProRef(p.id);_proForm=null;renderPros();} };
+}
+
+/* ============================================================================
+   PERFIL DE APRENDIZAJE INDIVIDUAL (Fase 7)
+   Tres conjuntos (mejores tiros / patrón habitual / patrones a mejorar),
+   estadística robusta (mediana, media, desviación, variabilidad), tendencias
+   temporales y DTW para similitud entre sesiones. El patrón ideal se construye
+   con muchos tiros (ponderado por puntaje²), no cambia por un solo disparo.
+============================================================================ */
+function dtw(a,b,dist){ // a,b: arrays de puntos; devuelve distancia normalizada
+  const n=a.length,m=b.length; if(!n||!m)return Infinity;
+  let prev=new Array(m+1).fill(Infinity); prev[0]=0;
+  for(let i=1;i<=n;i++){ const cur=new Array(m+1).fill(Infinity);
+    for(let j=1;j<=m;j++){ const c=dist(a[i-1],b[j-1]);
+      cur[j]=c+Math.min(prev[j],cur[j-1],prev[j-1]); }
+    prev=cur; }
+  return prev[m]/(n+m);
+}
+function learningValid(id){
+  const shots=allShots(id).filter(s=>s.f);
+  return shots.filter(s=>{let c=0;for(const F of ARCH_FEATS)if(isNum(s.f[F.k]))c++;return c>=5;});
+}
+function featStats(valid){ const out={};
+  for(const F of ARCH_FEATS){ const vals=valid.map(s=>s.f[F.k]).filter(isNum);
+    if(vals.length){ const m=mean(vals),sd=std(vals);
+      out[F.k]={median:median(vals),mean:m,std:sd,cv:sd/(F.unit==='°'?(Math.abs(m)||1):(Math.abs(m)||0.1)),n:vals.length}; } }
+  return out;
+}
+// Secuencias por sesión para DTW: cada tiro => vector z-normalizado de características.
+function zContext(valid){ const z={};
+  for(const F of ARCH_FEATS){ const vals=valid.map(s=>s.f[F.k]).filter(isNum);
+    z[F.k]={m:mean(vals),s:std(vals)||1e-9}; } return z; }
+function shotVector(s,z){ return ARCH_FEATS.map(F=>isNum(s.f[F.k])?(s.f[F.k]-z[F.k].m)/z[F.k].s:0); }
+function vecDist(a,b){ let s=0; for(let i=0;i<a.length;i++){const d=a[i]-b[i];s+=d*d;} return Math.sqrt(s); }
+function sessionSimilarity(id,aId,bId){
+  const valid=learningValid(id); if(valid.length<2)return null;
+  const z=zContext(valid); const sess=sessionsOf(id);
+  const A=sess.find(s=>s.id===aId), B=sess.find(s=>s.id===bId); if(!A||!B)return null;
+  const seqA=A.shots.filter(s=>s.f).map(s=>shotVector(s,z));
+  const seqB=B.shots.filter(s=>s.f).map(s=>shotVector(s,z));
+  if(!seqA.length||!seqB.length)return null;
+  return dtw(seqA,seqB,vecDist);
+}
+function buildLearning(id){
+  const valid=learningValid(id);
+  if(valid.length<5) return {ok:false, have:valid.length, need:5};
+  const a=athleteById(id); const mb=modalityOf(a,valid);
+  const good=weightedRef(valid), habit=meanRef(valid), stats=featStats(valid);
+  const W=BOW_WEIGHTS[mb]||{};
+  // Mejores tiros: por puntaje y luego menor desviación respecto a "buenos tiros"
+  const dev=(s)=>{let d=0,c=0;for(const F of ARCH_FEATS){const v=s.f[F.k],g=good[F.k],sd=stats[F.k]&&stats[F.k].std;
+    if(isNum(v)&&isNum(g)&&sd>1e-9){d+=Math.abs(v-g)/sd;c++;}}return c?d/c:9;};
+  const best=valid.slice().sort((x,y)=>scoreNum(y.score)-scoreNum(x.score)||dev(x)-dev(y)).slice(0,5);
+  // Patrones a mejorar: drift desde buenos tiros + variabilidad, ponderado por modalidad
+  const needs=[];
+  for(const F of ARCH_FEATS){ const st=stats[F.k]; if(!st)continue;
+    const drift=(isNum(good[F.k])&&isNum(habit[F.k])&&st.std>1e-9)?Math.abs(habit[F.k]-good[F.k])/st.std:0;
+    const score=(drift+Math.min(st.cv,2)*0.5)*(W[F.k]||1);
+    needs.push({F,st,drift,score,good:good[F.k],habit:habit[F.k]}); }
+  needs.sort((x,y)=>y.score-x.score);
+  // Tendencias temporales por característica clave
+  const trends=needs.slice(0,3).map(nd=>({F:nd.F, text:learnTrend(valid,nd.F.k,good[nd.F.k])}));
+  // Confianza del modelo: nº de tiros + consistencia media
+  const avgCv=mean(ARCH_FEATS.map(F=>stats[F.k]&&stats[F.k].cv).filter(isNum));
+  const nConf=clamp((valid.length-5)/25,0,1), consConf=clamp(1-Math.min(avgCv||0,1),0,1);
+  const conf=Math.round(clamp(0.3+0.4*nConf+0.3*consConf,0,1)*100);
+  return {ok:true, nShots:valid.length, modality:mb, best, habit, good, stats, needs, trends,
+    confidence:conf, confLabel:conf>=70?'Alta':conf>=45?'Media':'Baja', sessions:sessionsOf(id)};
+}
+function learnTrend(valid,k,goodV){
+  const sh=valid.filter(s=>isNum(s.f[k])); if(sh.length<6)return 'Pocos datos para evaluar la evolución.';
+  const third=Math.max(2,Math.floor(sh.length/3));
+  const early=mean(sh.slice(0,third).map(s=>s.f[k])), late=mean(sh.slice(-third).map(s=>s.f[k]));
+  const sdv=std(sh.map(s=>s.f[k]))||1e-9;
+  if(isNum(goodV)){ const de=Math.abs(early-goodV), dl=Math.abs(late-goodV);
+    if(Math.abs(dl-de)/sdv<0.3) return 'Estable respecto a tus mejores tiros.';
+    return dl<de?'Acercándose a tus mejores tiros. 👍':'Alejándose de tus mejores tiros.'; }
+  return Math.abs((late-early)/sdv)<0.3?'Estable en el tiempo.':'Cambiando entre tus primeros y últimos tiros.';
+}
+function renderAprendizaje(){
+  const a=activeAthlete();
+  if(!a){ app.innerHTML=`<div class="topbar"><button class="back">‹</button><div class="tt"><h2>Aprendizaje</h2><p>Sin arquero</p></div></div>
+    <div class="card"><h4>Elige un arquero</h4><button class="btn primary" id="toarq" style="justify-content:center;margin-top:10px">Ir a «Mis arqueros»</button></div>`;
+    app.querySelector('.back').onclick=()=>go('#inicio'); app.querySelector('#toarq').onclick=()=>go('#arqueros'); return; }
+  const L=buildLearning(a.id);
+  let body;
+  if(!L.ok){ body=`<div class="card"><h4>Aún está aprendiendo</h4>
+    <p class="howto">Necesito al menos ${L.need} tiros con buena detección para construir el perfil. Llevas <b>${L.have}</b>.</p></div>`; }
+  else {
+    const confC=L.confLabel==='Alta'?'var(--ok)':L.confLabel==='Media'?'var(--warn)':'var(--bad)';
+    const statRow=(nd)=>{const st=nd.st,F=nd.F;return `<tr><td>${F.label}</td>
+      <td>${fmtFeat(st.median,F)}</td><td>${fmtFeat(st.mean,F)}</td>
+      <td>± ${(F.unit==='cm'?st.std*SW_CM:st.std).toFixed(F.unit==='°'?0:1)}${F.unit}</td>
+      <td>${Math.round(st.cv*100)}%</td></tr>`;};
+    const ordered=ARCH_FEATS.map(F=>L.needs.find(n=>n.F.k===F.k)).filter(Boolean);
+    body=`
+    <div class="card"><h4>Confianza del modelo</h4>
+      <div class="barrow"><span class="blab"></span><span class="btrack"><span class="bfill" style="width:${L.confidence}%;background:${confC}"></span></span><span class="bval">${L.confidence}%</span></div>
+      <p style="font-size:12px;color:var(--muted);margin:8px 0 0">Basada en ${L.nShots} tiros y su consistencia. El patrón ideal se construye con muchos tiros ponderados por puntaje; no cambia por un disparo.</p></div>
+
+    <div class="section-title">1 · Mejores disparos validados</div>
+    <div class="card"><ul class="fb">${L.best.map(s=>`<li><span class="d" style="background:var(--gold)"></span>
+      <span><b>${s.score}</b> · ${s.bow==='compound'?'Compuesto':'Recurvo'} · ${fmtDate(s.sessionTs||s.ts)}</span></li>`).join('')}</ul></div>
+
+    <div class="section-title">2 · Patrón habitual</div>
+    <div class="card"><table><thead><tr><th>Característica</th><th>Mediana</th><th>Media</th><th>Desv.</th><th>Variab.</th></tr></thead>
+      <tbody>${ordered.map(statRow).join('')}</tbody></table>
+      <p style="font-size:11px;color:var(--muted2);margin-top:8px">Variabilidad = coeficiente de variación (menor = más consistente).</p></div>
+
+    <div class="section-title">3 · Patrones que requieren mejora</div>
+    <div class="card"><ul class="fb">${L.needs.slice(0,3).map(nd=>`<li><span class="d" style="background:${nd.F.color}"></span>
+      <span><b>${nd.F.label}</b> — habitual ${fmtFeat(nd.habit,nd.F)} vs tus mejores ${fmtFeat(nd.good,nd.F)}; variabilidad ${Math.round(nd.st.cv*100)}%</span></li>`).join('')}</ul>
+      <p style="font-size:11px;color:var(--muted2);margin-top:8px">Priorizado para ${BOW_LABEL[L.modality]||''}.</p></div>
+
+    <div class="section-title">Tendencias temporales</div>
+    <div class="card"><ul class="fb">${L.trends.map(t=>`<li><span class="d info"></span>
+      <span><b>${t.F.label}:</b> ${t.text}</span></li>`).join('')}</ul></div>
+
+    ${L.sessions.length>=2?`<div class="section-title">Similitud entre sesiones (DTW)</div>
+    <div class="card">
+      <div class="inputs" style="margin-bottom:10px">
+        <select id="dA" style="flex:1;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px">${L.sessions.map(g=>`<option value="${g.id}">S${g.n} · ${fmtDate(g.ts)}</option>`).join('')}</select>
+        <select id="dB" style="flex:1;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px">${L.sessions.map(g=>`<option value="${g.id}"${g.n===L.sessions.length?' selected':''}>S${g.n} · ${fmtDate(g.ts)}</option>`).join('')}</select>
+      </div><div id="dtwout"></div>
+      <p style="font-size:11px;color:var(--muted2);margin-top:8px">DTW compara la secuencia de tiros de cada sesión (técnica), no el puntaje.</p></div>`:''}`;
+  }
+  app.innerHTML=`
+  <div class="topbar"><button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>Aprendizaje · ${esc(a.name)}</h2><p>${BOW_LABEL[a.bow]||''}</p></div>
+    <span class="pill who" data-go="arqueros">${esc(a.name)}</span></div>
+  ${body}`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+  const who=app.querySelector('.who');if(who)who.onclick=()=>go('#arqueros');
+  const dA=app.querySelector('#dA'),dB=app.querySelector('#dB');
+  if(dA&&dB){ const draw=()=>{ const out=app.querySelector('#dtwout');
+    if(dA.value===dB.value){out.innerHTML='<p class="howto">Elige dos sesiones distintas.</p>';return;}
+    const d=sessionSimilarity(a.id,dA.value,dB.value);
+    if(d==null){out.innerHTML='<p class="howto">Sin datos técnicos suficientes.</p>';return;}
+    const lab=d<0.6?'muy similares':d<1.4?'parecidas':'diferentes';
+    const col=d<0.6?'var(--ok)':d<1.4?'var(--warn)':'var(--bad)';
+    out.innerHTML=`<div class="metrics"><div class="m"><div class="mv" style="color:${col}">${d.toFixed(2)}</div><div class="ml">Distancia DTW (menor = más parecida)</div></div>
+      <div class="m"><div class="mv" style="font-size:18px;color:${col}">${lab}</div><div class="ml">Técnica entre sesiones</div></div></div>`; };
+    dA.onchange=draw; dB.onchange=draw; draw(); }
+}
+
+/* ============================================================================
+   VISIÓN ARTIFICIAL — arquitectura ampliable (Fases 5-6)
+   Motor actual: MediaPipe Pose Landmarker (lite), que se conserva como opción
+   ligera y por defecto. Aquí se deja la ESTRUCTURA para añadir, sin romper nada:
+   - detección de capacidades del dispositivo (WebGPU/WebGL/WASM/SIMD),
+   - un registro de motores de pose (otros modelos quedan declarados, no activos),
+   - una interfaz de detección de componentes del arco (requiere modelo YOLO/ONNX),
+   - un reconocedor de fases del tiro (línea base heurística; interfaz lista para
+     un modelo temporal Bi-GRU/TCN/Transformer).
+   No se incluyen benchmarks: deben medirse en dispositivo (ver docs/VISION.md).
+============================================================================ */
+function visionCaps(){
+  const c={ webgpu:!!(navigator.gpu), webgl:false, wasm:(typeof WebAssembly==='object'),
+    wasmSimd:false, cores:navigator.hardwareConcurrency||null, mem:navigator.deviceMemory||null };
+  try{ const cv=document.createElement('canvas'); c.webgl=!!(cv.getContext('webgl2')||cv.getContext('webgl')); }catch(e){}
+  try{ c.wasmSimd=WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11])); }catch(e){ c.wasmSimd=false; }
+  return c;
+}
+const VISION={
+  active:'mediapipe-lite', lastMs:NaN, lastFps:NaN,
+  recordInfer(ms){ if(!isNum(ms)||ms<=0)return; this.lastMs=isNum(this.lastMs)?this.lastMs*0.8+ms*0.2:ms; this.lastFps=1000/this.lastMs; },
+  engines:[
+    {id:'mediapipe-lite',name:'MediaPipe Pose Landmarker (lite)',status:'activo',backend:'WASM + GPU (WebGL)',note:'Motor actual: ligero y compatible en móvil.'},
+    {id:'mediapipe-full',name:'MediaPipe Pose Landmarker (full/heavy)',status:'planeado',backend:'WASM + GPU',note:'Más preciso; medir FPS en móvil antes de activar.'},
+    {id:'movenet',name:'MoveNet Thunder (TF.js)',status:'planeado',backend:'WebGL / WebGPU',note:'Alternativa ligera para comparar con el actual.'},
+    {id:'rtmpose',name:'RTMPose',status:'investigación',backend:'ONNX Runtime Web (WebGPU/WASM)',note:'Alta precisión; requiere exportar a ONNX y medir en dispositivo.'},
+    {id:'vitpose',name:'ViTPose',status:'investigación',backend:'ONNX Runtime Web (WebGPU)',note:'Pesado; probablemente solo gama alta.'},
+    {id:'wholebody',name:'WholeBody (133 keypoints)',status:'investigación',backend:'ONNX / WebGPU',note:'Incluye manos y cara; útil para anclaje/encare.'},
+  ],
+};
+const BOW_COMPONENTS=['arco','cuerda','flecha','visor','clicker','disparador','manos','referencias de anclaje'];
+// Interfaz de detección de componentes del arco. Los modelos de pose humana NO
+// detectan estos elementos: requiere un detector propio (p. ej. YOLO exportado a
+// ONNX). Por defecto no está disponible hasta cargar un modelo.
+const bowDetector={ available:false, modelId:null,
+  async detect(/*frame*/){ return null; } };
+// Reconocedor de fases (línea base heurística sobre la señal de cercanía mano-cara).
+// Un modelo temporal (Bi-GRU/TCN/Transformer) puede sustituir esta función
+// respetando la misma firma: (sig, {bow,fps}) -> [{phase,from,to}].
+function recognizePhases(sig,opts){
+  opts=opts||{}; const bow=opts.bow||'recurve';
+  const fin=sig.filter(isNum); if(fin.length<4)return [];
+  const base=percentile(sig,15); const s=sig.map(v=>isNum(v)?v-base:0);
+  const amp=Math.max(...s); if(amp<=0)return [];
+  let peak=0; for(let i=1;i<s.length;i++)if(s[i]>s[peak])peak=i;
+  const up=(from,to,th)=>{ for(let i=from;i<=to;i++)if(s[i]>=th)return i; return to; };
+  const dn=(from,to,th)=>{ for(let i=from;i<=to;i++)if(s[i]<=th)return i; return to; };
+  const onset=up(0,peak,0.3*amp), anchorStart=up(onset,peak,0.85*amp);
+  const release=dn(peak,s.length-1,0.5*amp), ftEnd=dn(release,s.length-1,0.2*amp);
+  const segs=[]; const add=(phase,from,to)=>{ if(to>from)segs.push({phase,from,to}); };
+  add('preparación',0,onset);
+  add('apertura',onset,anchorStart);
+  add(bow==='compound'?'apuntado / anclaje':'anclaje / expansión',anchorStart,release);
+  add('suelta',release,ftEnd);
+  add('follow-through',ftEnd,s.length-1);
+  return segs;
+}
+function demoPhaseSignal(){ const a=[]; for(let i=0;i<60;i++){ let v;
+  if(i<10)v=0.1; else if(i<25)v=0.1+0.9*((i-10)/15); else if(i<40)v=1.0;
+  else if(i<45)v=1.0-((i-40)/5)*0.9; else v=0.1; a.push(v); } return a; }
+
+function renderVision(){
+  const caps=visionCaps(); const yn=(b)=>b?'<span style="color:var(--ok)">sí</span>':'<span style="color:var(--muted2)">no</span>';
+  const stCol={activo:'var(--ok)',planeado:'var(--acc)',investigación:'var(--muted2)'};
+  const demo=recognizePhases(demoPhaseSignal(),{bow:'recurve'});
+  app.innerHTML=`
+  <div class="topbar"><button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>Visión artificial</h2><p>Arquitectura y capacidades · avanzado</p></div></div>
+
+  <div class="card"><h4>Motor actual</h4>
+    <div class="metrics">
+      <div class="m wide"><div class="mv" style="font-size:16px">MediaPipe Pose (lite)</div><div class="ml">Se conserva como motor por defecto</div></div>
+      <div class="m"><div class="mv">${isNum(VISION.lastFps)?VISION.lastFps.toFixed(0):'–'}</div><div class="ml">FPS de inferencia (último uso)</div></div>
+      <div class="m"><div class="mv">33</div><div class="ml">Keypoints (pose)</div></div>
+    </div></div>
+
+  <div class="card"><h4>Capacidades del dispositivo</h4>
+    <table><tbody>
+      <tr><td>WebGPU</td><td style="text-align:right">${yn(caps.webgpu)}</td></tr>
+      <tr><td>WebGL</td><td style="text-align:right">${yn(caps.webgl)}</td></tr>
+      <tr><td>WebAssembly</td><td style="text-align:right">${yn(caps.wasm)}</td></tr>
+      <tr><td>WASM SIMD</td><td style="text-align:right">${yn(caps.wasmSimd)}</td></tr>
+      <tr><td>Núcleos CPU</td><td style="text-align:right">${caps.cores||'—'}</td></tr>
+      <tr><td>Memoria (GB aprox.)</td><td style="text-align:right">${caps.mem||'—'}</td></tr>
+    </tbody></table>
+    <p style="font-size:11px;color:var(--muted2);margin-top:8px">Determina qué modelos puede ejecutar este teléfono (ONNX Runtime Web usa WebGPU y, si no, WASM).</p></div>
+
+  <div class="card"><h4>Motores de pose (evaluación)</h4>
+    <table><thead><tr><th>Modelo</th><th>Backend</th><th>Estado</th></tr></thead><tbody>
+      ${VISION.engines.map(e=>`<tr><td>${e.name}</td><td>${e.backend}</td><td style="text-align:right;color:${stCol[e.status]||'var(--muted)'}">${e.status}</td></tr>`).join('')}
+    </tbody></table>
+    <p style="font-size:11px;color:var(--muted2);margin-top:8px">Sin benchmarks inventados: cada candidato debe medirse en dispositivo (precisión vs FPS) frente al motor actual. Protocolo en docs/VISION.md.</p></div>
+
+  <div class="card"><h4>Detección de componentes del arco</h4>
+    <p class="howto">Los modelos de pose humana no detectan el equipo. Interfaz lista; requiere un detector propio (p. ej. YOLO → ONNX). Estado: <b style="color:var(--muted2)">no cargado</b>.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${BOW_COMPONENTS.map(c=>`<span class="badge">${c}</span>`).join('')}</div></div>
+
+  <div class="card"><h4>Reconocimiento de fases (demostración)</h4>
+    <p class="howto">Línea base heurística sobre la señal de cercanía mano-cara (interfaz lista para un modelo temporal Bi-GRU/TCN/Transformer). Fases detectadas en una señal de ejemplo:</p>
+    <ul class="fb" style="margin-top:8px">${demo.map(seg=>`<li><span class="d info"></span><span><b>${seg.phase}</b> — cuadros ${seg.from}–${seg.to}</span></li>`).join('')}</ul></div>
+
+  <div class="card"><h4>Referencias</h4>
+    <ul class="howto" style="padding-left:18px">
+      <li>MMPose — github.com/open-mmlab/mmpose</li>
+      <li>ViTPose — github.com/ViTAE-Transformer/ViTPose</li>
+      <li>RTMPose (dentro de MMPose)</li>
+      <li>ONNX Runtime Web / WebGPU para inferencia en el navegador</li>
+      <li>Coaching automatizado de arquería (AAV / SEMA) — mdpi.com/2078-2489/17/5/511</li>
+    </ul>
+    <p style="font-size:11px;color:var(--muted2);margin-top:4px">Detalles de integración, protocolo de evaluación y licencias: docs/VISION.md.</p></div>`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+}
+
+/* ============================================================================
+   PWA — instalación, Service Worker y avisos de actualización
+============================================================================ */
+let deferredInstall=null;
+window.addEventListener('beforeinstallprompt',(e)=>{e.preventDefault();deferredInstall=e;
+  const c=document.getElementById('installcard');if(c)c.classList.remove('hidden');});
+window.addEventListener('appinstalled',()=>{deferredInstall=null;const c=document.getElementById('installcard');if(c)c.classList.add('hidden');});
+function isStandalone(){return (window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;}
+function isIOS(){return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);}
+function installCardHTML(){
+  if(isStandalone())return '';
+  if(isIOS()&&!deferredInstall) return `<div class="card"><h4>Instala la app (iPhone/iPad)</h4>
+    <p class="howto">En Safari: toca <b>Compartir</b> (el cuadro con la flecha hacia arriba) y luego <b>«Añadir a pantalla de inicio»</b>.</p></div>`;
+  const hid=deferredInstall?'':' hidden';
+  return `<div class="card${hid}" id="installcard"><h4>Instala la app</h4>
+    <p class="howto">Añade ArqueryVision a tu pantalla de inicio para abrirla como una app y usarla sin conexión.</p>
+    <button class="btn primary" id="installbtn" style="justify-content:center;margin-top:10px">Instalar ArqueryVision</button></div>`;
+}
+function wireInstall(){const b=document.getElementById('installbtn');if(b)b.onclick=async()=>{
+  if(!deferredInstall)return;deferredInstall.prompt();try{await deferredInstall.userChoice;}catch(e){}deferredInstall=null;};}
+function registerSW(){ if(!('serviceWorker' in navigator))return;
+  navigator.serviceWorker.register('sw.js').then(reg=>{
+    reg.addEventListener('updatefound',()=>{const nw=reg.installing;if(!nw)return;
+      nw.addEventListener('statechange',()=>{if(nw.state==='installed'&&navigator.serviceWorker.controller)showToast('Actualización disponible — recarga para aplicarla');});});
+  }).catch(()=>{});
+}
+function showToast(msg){let t=document.getElementById('toast');
+  if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t);}
+  t.textContent=msg;t.classList.add('on');clearTimeout(showToast._t);showToast._t=setTimeout(()=>t.classList.remove('on'),4200);}
 
 /* ---- router ---- */
 function route(){
   stopCamera();stopArch();
-  migrateProfiles();
   const h=location.hash.replace('#','')||'inicio';
-  if(h==='inicio')renderHome();
-  else if(h==='arqueros')renderAthletes();
+  if(h==='arqueros')renderArqueros();
+  else if(h==='historial')renderHistorial();
+  else if(h==='recos')renderRecos();
+  else if(h==='aprendizaje')renderAprendizaje();
+  else if(h==='vision')renderVision();
+  else if(h==='pros')renderPros();
   else if(h==='recurve'||h==='compound')renderArchery(h);
-  else if(ANALYSES[h])renderAnalysis(h);
-  else renderHome();
+  else if(h==='inicio'||!ANALYSES[h])renderHome();
+  else renderAnalysis(h);
   window.scrollTo(0,0);
 }
 window.addEventListener('hashchange',route);
-migrateProfiles();
-route();
-// Service Worker (PWA): carga fiable del modelo + offline. Falla en silencio donde no aplica.
-if('serviceWorker' in navigator){ try{ navigator.serviceWorker.register('sw.js').catch(()=>{}); }catch(e){} }
+
+/* ---- arranque: base de datos lista -> PWA -> primera pantalla ---- */
+function boot(){ registerSW(); route(); }
+AV.init().then(boot).catch(e=>{console.error('init',e);boot();});
 </script>
 </body>
 </html>

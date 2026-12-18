@@ -6,6 +6,13 @@
 > a los archivos, copia los archivos modificados también a esa carpeta de Drive** para
 > que ambas copias queden iguales (no uses "G:\Otros ordenadores", es solo lectura).
 
+> **ACTUALIZACIÓN (evolución):** desde esta rama, los datos se guardan en
+> **IndexedDB** (multi-arquero, sesiones, recomendaciones, biblioteca profesional,
+> aprendizaje con DTW) y la PWA tiene **Service Worker** (`sw.js`). La migración
+> importa automáticamente los datos de las versiones anteriores en localStorage
+> (`av_arch_*`, `av_athletes`). Detalle en `CAMBIOS.md`; estructura de visión
+> ampliable en `docs/VISION.md`. Lo descrito abajo es la base original.
+
 
 App web **de un solo archivo** que analiza técnica deportiva con visión artificial
 **en el dispositivo** (sin servidor, sin API key). Enfocada en **arquería de
