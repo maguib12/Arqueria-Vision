@@ -239,6 +239,33 @@ function b64ToBytes(b64){
   for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
   return u;
 }
+// Timestamp monotónico GLOBAL para detectForVideo: el landmarker es único y recuerda
+// el último timestamp entre usos (cámara -> video). Debe crecer siempre, o MediaPipe
+// lanza "Packet timestamp mismatch". No afecta el análisis (que usa el tiempo real f.t).
+let _mpTime=0;
+function mpTs(sec){ _mpTime=Math.max(_mpTime+1, Math.round((sec||0)*1000)); return _mpTime; }
+
+/* ---- Suavizado temporal One-Euro: reduce el temblor de los puntos en vivo ---- */
+function makeOneEuro(minCutoff=1.0, beta=0.015, dCutoff=1.0){
+  const st={};
+  const alpha=(cut,dt)=>{const r=2*Math.PI*cut*dt;return r/(r+1);};
+  return (key,val,t)=>{
+    const s=st[key];
+    if(!s){st[key]={x:val,dx:0,t};return val;}
+    let dt=t-s.t; if(!(dt>0)||dt>0.25)dt=1/30;
+    const dx=(val-s.x)/dt;
+    const aD=alpha(dCutoff,dt), dxH=s.dx+aD*(dx-s.dx);
+    const cut=minCutoff+beta*Math.abs(dxH);
+    const a=alpha(cut,dt), xH=s.x+a*(val-s.x);
+    st[key]={x:xH,dx:dxH,t};return xH;
+  };
+}
+let _poseSm=null;
+function resetPoseSmoother(){_poseSm=makeOneEuro();}
+function smoothPose(lm,t){
+  if(!lm)return lm; if(!_poseSm)_poseSm=makeOneEuro();
+  return lm.map((p,i)=>(p&&p.v>=0.2)?{...p,x:_poseSm('x'+i,p.x,t),y:_poseSm('y'+i,p.y,t)}:p);
+}
 
 /* ---- MediaPipe BlazePose: índices de puntos clave (33) ------------------- */
 const P = {nose:0,leftEyeInner:1,leftEye:2,leftEyeOuter:3,rightEyeInner:4,rightEye:5,rightEyeOuter:6,
@@ -386,12 +413,11 @@ async function processMedia(opts){
   let W=video.videoWidth, H=video.videoHeight, aspect=(W&&H)?W/H:1;
   const frames=[];
   const target=opts.targetFps||15;
-  let lastTs=-1;
   const push=(t)=>{
     // No analizar cuadros sin dimensiones: causaría "ROI width/height must be > 0".
     if(!video.videoWidth || !video.videoHeight){ frames.push({t, lm:null}); opts.onFrame&&opts.onFrame(video,null,aspect); return null; }
     if(video.videoWidth!==W || video.videoHeight!==H){ W=video.videoWidth; H=video.videoHeight; aspect=W/H; }
-    const ts=Math.max(lastTs+1, Math.round(t*1000)); lastTs=ts;
+    const ts=mpTs(t);
     let res=null;
     const _t0=performance.now();
     try{ res=lm.detectForVideo(video, ts); }
@@ -1326,16 +1352,18 @@ async function runCamera(key){
     await waitVideoReady(vid);
     let aspect=(vid.videoWidth&&vid.videoHeight)?vid.videoWidth/vid.videoHeight:1;
     camStore={frames:[],aspect,W:vid.videoWidth,H:vid.videoHeight};camVideo=vid;
-    const t0=performance.now();let last=-1;
+    resetPoseSmoother();
+    const t0=performance.now();
     const loop=()=>{
       if(!camStream)return;
       if(!vid.videoWidth||!vid.videoHeight){camLoop=requestAnimationFrame(loop);return;}
       aspect=vid.videoWidth/vid.videoHeight;camStore.aspect=aspect;
       const t=(performance.now()-t0)/1000;
-      const ts=Math.max(last+1,Math.round(t*1000));last=ts;
+      const ts=mpTs(t);
       let r=null; try{ r=lm.detectForVideo(vid,ts); }catch(e){ camLoop=requestAnimationFrame(loop); return; }
       let one=null;
       if(r&&r.landmarks&&r.landmarks.length)one=r.landmarks[0].map(p=>({x:p.x,y:p.y,z:p.z,v:p.visibility??1}));
+      if(one)one=smoothPose(one,t);
       camStore.frames.push({t,lm:one});
       drawPose(cv,vid,one,aspect);
       app.querySelector('#hudR').textContent=t.toFixed(1)+'s';
@@ -1503,6 +1531,7 @@ async function archStartCamera(key){
     arch.facing='environment';
     await archOpenStream(vid);
     await waitVideoReady(vid);
+    resetPoseSmoother();
     setLoad(false);
     app.querySelector('#camctl').classList.remove('hidden');
     app.querySelector('#archstatus').classList.remove('hidden');
@@ -1534,11 +1563,12 @@ function archLoop(){
   if(!vid.videoWidth||!vid.videoHeight){arch.loop=requestAnimationFrame(archLoop);return;}
   if(vid.videoWidth&&vid.videoHeight)arch.aspect=vid.videoWidth/vid.videoHeight;
   const t=(performance.now()-arch.t0)/1000;
-  const ts=Math.max(arch.lastTs+1,Math.round(t*1000));arch.lastTs=ts;
+  const ts=mpTs(t);
   let one=null;
   try{const r=lm.detectForVideo(vid,ts);
     if(r&&r.landmarks&&r.landmarks.length)one=r.landmarks[0].map(p=>({x:p.x,y:p.y,z:p.z,v:p.visibility??1}));
   }catch(e){}
+  if(one)one=smoothPose(one,t);
   drawArchOverlay(arch.cv,vid,one,arch.aspect);
   if(one&&!arch.await)archStep({t,lm:one});
   arch.loop=requestAnimationFrame(archLoop);
