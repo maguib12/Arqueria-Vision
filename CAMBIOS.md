@@ -101,11 +101,39 @@ Verificado con Chromium headless (Playwright) sirviendo por HTTP local — 21/21
 - La comparación con profesionales queda como campo visible marcado pendiente;
   se activará con la biblioteca profesional (Fase 8).
 
+## Entregable 4 — Biblioteca de arqueros profesionales
+
+**Fases cubiertas:** 8 (biblioteca profesional) y activación de la comparación
+«vs profesionales» en las recomendaciones (Fase 10).
+
+### Cambios
+- `index.html` — módulo de biblioteca profesional, pantalla `#pros` y conexión
+  con el motor de recomendaciones.
+- IndexedDB subió a versión 3 (nuevo store `prorefs`; datos existentes intactos).
+
+### Qué quedó operativo (probado — 9/9 checks)
+- **Biblioteca de referencias profesionales**: ficha con nombre, modalidad,
+  fuente/video autorizado, vista de cámara y anotaciones. Métricas en el mismo
+  espacio de características que la app (comparables).
+- **Tres formas de crear una referencia**:
+  - *Desde un arquero*: usa el patrón de sus mejores tiros (probado).
+  - *Analizar video* autorizado en el dispositivo: reutiliza el pipeline de pose
+    existente (implementado; no probado aquí porque requiere el modelo/cámara).
+  - *Importar JSON* (export de referencia o de arquero) (probado).
+- **Comparación** del arquero activo con una referencia (diferencias por
+  característica, con aviso si las modalidades no coinciden).
+- **«Vs profesionales» activado** en las recomendaciones: cuando hay una
+  referencia de la misma modalidad, la recomendación muestra el valor de la
+  referencia frente al habitual del arquero. Siempre marcado como orientativo:
+  «no es un patrón universal».
+- Editar, exportar y eliminar referencias (con confirmación).
+- Acceso: tarjeta «Profesionales» en la pantalla de inicio.
+
 ## Pendiente (próximas fases)
 - Fase 5–6: detección de componentes del arco (YOLO), modelos de pose adicionales
   y reconocimiento temporal de fases.
-- Fase 7–8: perfil de aprendizaje ampliado, biblioteca de arqueros profesionales.
-- Fase 9: sesiones, dashboard por arquero, informes PDF/CSV.
+- Fase 11: ponderaciones por modalidad (recurvo vs compuesto) en el análisis.
+- Perfil de aprendizaje ampliado (DTW, tendencias entre sesiones).
 - Nota: el nombre visible de marca se mantuvo como «ArqueryVision» para no alterar
   la identidad; si quieres «Arquería Visión» en el manifest/encabezado es un
   cambio menor aparte.
