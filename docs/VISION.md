@@ -110,3 +110,42 @@ Solo migrar si el candidato mejora de forma clara sin degradar el FPS en móvil.
 | Detección del arco (YOLO) | 🧩 interfaz | dataset + pesos + ONNX en cliente |
 | Reconocimiento de fases | ✅ heurística | datos etiquetados + modelo temporal |
 | Evaluación | ✅ protocolo | ejecutar en dispositivos reales |
+
+## 8. Estado tras la mejora de seguimiento (actualización)
+
+### Pose más precisa (ya activo)
+- El modelo de pose es **seleccionable** en la pantalla «Visión artificial»:
+  **Ligero** (lite), **Equilibrado** (full, por defecto) y **Preciso** (heavy).
+- Al cambiarlo se recarga el modelo en el siguiente análisis. Hay cadena de
+  respaldo automática (modelo pedido → full → lite) por si alguno no carga.
+- Esto mejora la precisión del cuerpo/brazos. Para las **manos** (empuñadura,
+  dedos de la cuerda) el siguiente paso recomendado es añadir **MediaPipe Hand
+  Landmarker** (21 puntos por mano); queda pendiente.
+
+### Detección de equipo — arco, cuerda, flecha (integración lista, falta el modelo)
+Motor **separado** de la pose (los modelos de pose no ven el equipo):
+
+- Implementado con **ONNX Runtime Web** (WebGPU, con respaldo WASM). Código:
+  `bowDetector` en `index.html` (preprocesado letterbox 640×640, inferencia,
+  interpretación de salida YOLOv8 y NMS) + `drawBowBoxes` para dibujar las cajas
+  sobre la cámara de arquería.
+- **Desactivado por defecto**: no carga nada ni afecta a la pose hasta que se
+  configura la URL de un modelo `.onnx` en «Visión artificial → Detección de
+  equipo». Sin modelo, `detect()` devuelve `[]`.
+- **Clases esperadas, EN ESTE ORDEN**: `arco, cuerda, flecha, visor, clicker,
+  disparador`.
+
+**Qué falta para activarlo (requiere entrenamiento, no se puede hacer en este
+entorno):**
+1. **Dataset etiquetado**: fotogramas de perfil con cajas para las 6 clases.
+2. **Entrenar un YOLO** (p. ej. YOLOv8n/s con Ultralytics) con ese dataset.
+3. **Exportar a ONNX**: `yolo export model=best.pt format=onnx imgsz=640`
+   (salida estándar YOLOv8; el postprocesado del código ya la soporta).
+4. **Hospedar** el `.onnx` en una URL accesible por HTTPS (p. ej. en el mismo
+   repo / GitHub Pages, o un almacenamiento público).
+5. Pegar esa URL en la app (Visión artificial → Detección de equipo → Guardar) y
+   usar «Entrenar con cámara»: aparecerán las cajas del equipo sobre el video.
+
+> Nota: el pipeline de inferencia ONNX está escrito según el formato estándar de
+> YOLOv8, pero **no se ha probado con un modelo real** (no hay pesos). Al conectar
+> el primer modelo puede requerir ajustes menores (umbral, orden de clases).

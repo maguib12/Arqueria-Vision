@@ -203,11 +203,19 @@
 
 /* ---- Carga del modelo de pose -------------------------------------------- */
 const POSE_MODEL_B64 = "__POSE_MODEL_B64__"; // se inyecta al publicar como artefacto
-const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task";
+const POSE_MODELS = {
+  lite:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task',
+  full:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task',
+  heavy:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task',
+};
+const POSE_LABEL = {lite:'Ligero (rápido, menos preciso)', full:'Equilibrado (recomendado)', heavy:'Preciso (más lento)'};
 const WASM_URL  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm";
 const MOD_URL   = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs";
+function getPoseModel(){ const v=localStorage.getItem('av_pose_model'); return POSE_MODELS[v]?v:'full'; }
+function setPoseModel(v){ if(POSE_MODELS[v]){ try{localStorage.setItem('av_pose_model',v);}catch(e){} resetLandmarker(); } }
 
 let _landmarker=null, _loadingPromise=null;
+function resetLandmarker(){ if(_landmarker){try{_landmarker.close&&_landmarker.close();}catch(e){}} _landmarker=null; _loadingPromise=null; _mpTime=0; }
 async function getLandmarker(onMsg){
   if(_landmarker) return _landmarker;
   if(_loadingPromise) return _loadingPromise;
@@ -216,21 +224,27 @@ async function getLandmarker(onMsg){
     const vision = await import(MOD_URL);
     const { FilesetResolver, PoseLandmarker } = vision;
     const fileset = await FilesetResolver.forVisionTasks(WASM_URL);
-    onMsg && onMsg("Cargando modelo de postura…");
-    const base = {delegate:"GPU"};
-    if(POSE_MODEL_B64 && !POSE_MODEL_B64.startsWith("__")){
-      base.modelAssetBuffer = b64ToBytes(POSE_MODEL_B64);
-    } else {
-      base.modelAssetPath = MODEL_URL;
+    const want = getPoseModel();
+    onMsg && onMsg("Cargando modelo de postura ("+want+")…");
+    const useB64 = POSE_MODEL_B64 && !POSE_MODEL_B64.startsWith("__");
+    // Cadena de respaldo: el modelo pedido -> full -> lite (si alguno no carga).
+    const chain = useB64 ? ['b64'] : [want,'full','lite'].filter((v,i,a)=>a.indexOf(v)===i);
+    let lm=null, lastErr=null;
+    for(const variant of chain){
+      for(const delegate of ['GPU','CPU']){
+        try{
+          const base={delegate};
+          if(variant==='b64') base.modelAssetBuffer=b64ToBytes(POSE_MODEL_B64);
+          else base.modelAssetPath=POSE_MODELS[variant];
+          lm=await PoseLandmarker.createFromOptions(fileset,{baseOptions:base,runningMode:"VIDEO",numPoses:1});
+          try{ VISION.active='mediapipe-'+(variant==='b64'?want:variant); }catch(e){}
+          break;
+        }catch(e){ lastErr=e; }
+      }
+      if(lm) break;
     }
-    let lm;
-    try{
-      lm = await PoseLandmarker.createFromOptions(fileset,{baseOptions:base,runningMode:"VIDEO",numPoses:1});
-    }catch(e){
-      base.delegate="CPU";
-      lm = await PoseLandmarker.createFromOptions(fileset,{baseOptions:base,runningMode:"VIDEO",numPoses:1});
-    }
-    _landmarker = lm; return lm;
+    if(!lm) throw lastErr||new Error('No se pudo cargar el modelo de pose.');
+    _landmarker=lm; return lm;
   })();
   return _loadingPromise;
 }
@@ -982,6 +996,18 @@ function drawArchOverlay(canvas, video, lm, aspect){
   if(aimEye&&Bw){ctx.save();ctx.strokeStyle='rgba(253,224,71,.6)';ctx.lineWidth=Math.max(2,W/300);
     ctx.setLineDash([W/60,W/60]);ctx.beginPath();ctx.moveTo(aimEye[0],aimEye[1]);ctx.lineTo(Bw[0],Bw[1]);ctx.stroke();ctx.restore();}
 }
+// Dibuja las cajas del detector de equipo (coords normalizadas 0..1).
+function drawBowBoxes(canvas, boxes){
+  const ctx=canvas.getContext('2d'); const W=canvas.width,H=canvas.height; if(!W||!H)return;
+  ctx.save(); ctx.lineWidth=Math.max(2,W/260); ctx.font=Math.max(11,Math.round(W/40))+'px -apple-system,sans-serif';
+  for(const b of boxes){ const col=BOW_CLASS_COLOR[b.label]||'#22d3ee';
+    const x=b.x*W,y=b.y*H,w=b.w*W,h=b.h*H;
+    ctx.strokeStyle=col; ctx.strokeRect(x,y,w,h);
+    const tag=b.label+' '+Math.round(b.score*100)+'%';
+    ctx.fillStyle=col; const tw=ctx.measureText(tag).width+8;
+    ctx.fillRect(x,Math.max(0,y-18),tw,18); ctx.fillStyle='#04121a'; ctx.fillText(tag,x+4,Math.max(12,y-5)); }
+  ctx.restore();
+}
 
 /* ============================================================================
    CAPA DE DATOS — multi-arquero sobre IndexedDB (con migración desde
@@ -1532,6 +1558,8 @@ async function archStartCamera(key){
     await archOpenStream(vid);
     await waitVideoReady(vid);
     resetPoseSmoother();
+    arch.bowBoxes=null;
+    if(bowDetector.getModelUrl()) bowDetector.load(setLoad).catch(e=>console.warn('detector equipo',e&&e.message));
     setLoad(false);
     app.querySelector('#camctl').classList.remove('hidden');
     app.querySelector('#archstatus').classList.remove('hidden');
@@ -1569,7 +1597,11 @@ function archLoop(){
     if(r&&r.landmarks&&r.landmarks.length)one=r.landmarks[0].map(p=>({x:p.x,y:p.y,z:p.z,v:p.visibility??1}));
   }catch(e){}
   if(one)one=smoothPose(one,t);
+  // Detector de equipo (motor aparte), si hay modelo: cada ~4 cuadros para no saturar.
+  if(bowDetector.available){ arch._bf=(arch._bf||0)+1; if(arch._bf%4===0 && !arch._bbusy){ arch._bbusy=true;
+    bowDetector.detect(vid).then(bx=>{arch.bowBoxes=bx;}).catch(()=>{}).finally(()=>{arch._bbusy=false;}); } }
   drawArchOverlay(arch.cv,vid,one,arch.aspect);
+  if(arch.bowBoxes&&arch.bowBoxes.length)drawBowBoxes(arch.cv,arch.bowBoxes);
   if(one&&!arch.await)archStep({t,lm:one});
   arch.loop=requestAnimationFrame(archLoop);
 }
@@ -1718,12 +1750,31 @@ function detectArcheryShots(data){
   const drawLeft=c?dl/c>0.5:true;const dw=drawLeft?lw:rw;
   const d2=frames.map((f,i)=>dw[i]&&nose[i]?dist(dw[i],nose[i])/sw:NaN);
   const maxD=percentile(d2,95);const close=d2.map(v=>isNum(v)?maxD-v:NaN);
-  const sm=smooth(close,3,3);const base=percentile(sm,15);const sig=sm.map(v=>v-base);
-  const amp=robustAmplitude(sig);const cyc=countReps(sig,amp,0.55,0.3);
+  const sm=smooth(close,7,5);const base=percentile(sm,15);const sig=sm.map(v=>v-base);
+  const amp=robustAmplitude(sig);
+  let cyc=countReps(sig,amp,0.6,0.35);
+  // Un tiro real (apertura+anclaje+suelta) dura ~1s o más; descarta ciclos cortos y
+  // fusiona picos demasiado cercanos para no contar varios tiros por uno solo.
+  cyc=filterShotCycles(cyc,t,sig,1.0,1.4);
   return cyc.map(c=>{let anchor=c.peak;for(let i=c.valley;i<=c.peak;i++)if(isNum(sig[i])&&sig[i]>=0.9*sig[c.peak]){anchor=i;break;}
     let rel=c.peak;for(let i=c.peak;i<Math.min(c.end,sig.length-1);i++)if(isNum(sig[i])&&sig[i]<0.6*sig[c.peak]){rel=i;break;}
     return {anchor,rel,feat:extractArchFeatures(frames.slice(anchor,rel+1),aspect)};
   }).filter(s=>s.feat.valid);
+}
+/* Depura ciclos detectados: exige una duración mínima (minDur, en segundos) y una
+   separación mínima entre picos (minSep); si dos picos están muy cerca, los trata
+   como el mismo tiro y conserva el de mayor amplitud. */
+function filterShotCycles(cyc,t,sig,minDur,minSep){
+  let keep=cyc.filter(c=>isNum(t[c.end])&&isNum(t[c.valley])&&(t[c.end]-t[c.valley])>=minDur);
+  if(!keep.length) keep=cyc.slice();
+  keep.sort((a,b)=>a.peak-b.peak);
+  const out=[];
+  for(const c of keep){ const last=out[out.length-1];
+    if(last && isNum(t[c.peak]) && isNum(t[last.peak]) && (t[c.peak]-t[last.peak])<minSep){
+      if((sig[c.peak]||0)>(sig[last.peak]||0)) out[out.length-1]=c;
+    } else out.push(c);
+  }
+  return out;
 }
 function renderUploadShots(key,bow,data,shots){
   const el=app.querySelector('#archres');
@@ -2577,11 +2628,72 @@ const VISION={
   ],
 };
 const BOW_COMPONENTS=['arco','cuerda','flecha','visor','clicker','disparador','manos','referencias de anclaje'];
-// Interfaz de detección de componentes del arco. Los modelos de pose humana NO
-// detectan estos elementos: requiere un detector propio (p. ej. YOLO exportado a
-// ONNX). Por defecto no está disponible hasta cargar un modelo.
-const bowDetector={ available:false, modelId:null,
-  async detect(/*frame*/){ return null; } };
+const BOW_CLASSES=['arco','cuerda','flecha','visor','clicker','disparador']; // orden del modelo YOLO
+const BOW_CLASS_COLOR={arco:'#fb923c',cuerda:'#38bdf8',flecha:'#a3e635',visor:'#fde047',clicker:'#e879f9',disparador:'#f87171'};
+/* Detector de equipo (arco/cuerda/flecha/visor/clicker/disparador). Motor SEPARADO
+   de la pose: los modelos de pose humana no ven el equipo. Usa ONNX Runtime Web con
+   un modelo YOLO (detección de objetos). Está DESACTIVADO hasta que se configure la
+   URL de un modelo entrenado (ver docs/VISION.md). Nunca rompe la pose: todo va en
+   try/catch y, sin modelo, detect() devuelve []. NO probado con un modelo real todavía. */
+const ORT_URLS=['https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.webgpu.bundle.min.mjs',
+                'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.bundle.min.mjs'];
+const bowDetector={
+  session:null, ort:null, _loading:null, available:false, inputSize:640, labels:BOW_CLASSES, scoreThr:0.35, iouThr:0.45,
+  getModelUrl(){ try{return localStorage.getItem('av_bow_model_url')||'';}catch(e){return '';} },
+  setModelUrl(u){ try{ u?localStorage.setItem('av_bow_model_url',u):localStorage.removeItem('av_bow_model_url'); }catch(e){} this.session=null; this.available=false; this._loading=null; },
+  async load(onMsg){
+    const url=this.getModelUrl(); if(!url) return null;
+    if(this.session) return this.session;
+    if(this._loading) return this._loading;
+    this._loading=(async()=>{
+      onMsg&&onMsg('Cargando detector de equipo…');
+      let ort=null; for(const u of ORT_URLS){ try{ const m=await import(u); ort=m.default||m; break; }catch(e){} }
+      if(!ort) throw new Error('No se pudo cargar ONNX Runtime Web.');
+      this.ort=ort;
+      const providers=(navigator.gpu)?['webgpu','wasm']:['wasm'];
+      this.session=await ort.InferenceSession.create(url,{executionProviders:providers});
+      this.available=true; return this.session;
+    })();
+    try{ return await this._loading; }catch(e){ this._loading=null; throw e; }
+  },
+  // Preprocesa el frame a un tensor letterbox inputSize×inputSize (NCHW, 0..1).
+  _preprocess(video){
+    const S=this.inputSize, c=this._cv||(this._cv=document.createElement('canvas'));
+    c.width=S;c.height=S; const ctx=c.getContext('2d');
+    const W=video.videoWidth,H=video.videoHeight, r=Math.min(S/W,S/H), nw=Math.round(W*r),nh=Math.round(H*r);
+    const ox=Math.floor((S-nw)/2), oy=Math.floor((S-nh)/2);
+    ctx.fillStyle='#000';ctx.fillRect(0,0,S,S); ctx.drawImage(video,ox,oy,nw,nh);
+    const d=ctx.getImageData(0,0,S,S).data, f=new Float32Array(S*S*3);
+    for(let i=0;i<S*S;i++){ f[i]=d[i*4]/255; f[i+S*S]=d[i*4+1]/255; f[i+2*S*S]=d[i*4+2]/255; }
+    return {tensor:new this.ort.Tensor('float32',f,[1,3,S,S]), r, ox, oy, W, H};
+  },
+  _nms(boxes){ boxes.sort((a,b)=>b.score-a.score); const keep=[];
+    const iou=(a,b)=>{const x1=Math.max(a.x,b.x),y1=Math.max(a.y,b.y),x2=Math.min(a.x+a.w,b.x+b.w),y2=Math.min(a.y+a.h,b.y+b.h);
+      const i=Math.max(0,x2-x1)*Math.max(0,y2-y1); const u=a.w*a.h+b.w*b.h-i; return u>0?i/u:0;};
+    for(const bx of boxes){ if(keep.every(k=>k.label!==bx.label||iou(k,bx)<this.iouThr)) keep.push(bx); } return keep; },
+  async detect(video){
+    try{
+      if(!this.session||!video||!video.videoWidth) return [];
+      const pre=this._preprocess(video);
+      const out=await this.session.run({[this.session.inputNames[0]]:pre.tensor});
+      const o=out[this.session.outputNames[0]]; const data=o.data, dims=o.dims;
+      const boxes=[]; const S=this.inputSize, nc=this.labels.length;
+      // Soporta YOLOv8 [1, 4+nc, N] (transpuesto) y [1, N, 4+nc].
+      let N, stride, transposed;
+      if(dims.length===3 && dims[1]===4+nc){ transposed=true; N=dims[2]; stride=dims[1]; }
+      else if(dims.length===3 && dims[2]===4+nc){ transposed=false; N=dims[1]; stride=dims[2]; }
+      else return [];
+      const at=(i,j)=> transposed ? data[j*N+i] : data[i*stride+j];
+      for(let i=0;i<N;i++){ let best=0,bi=-1; for(let k=0;k<nc;k++){ const s=at(i,4+k); if(s>best){best=s;bi=k;} }
+        if(best<this.scoreThr||bi<0)continue;
+        const cx=at(i,0),cy=at(i,1),w=at(i,2),h=at(i,3);
+        // deshace letterbox -> coords 0..1 sobre el frame original
+        const x=((cx-w/2)-pre.ox)/pre.r/pre.W, y=((cy-h/2)-pre.oy)/pre.r/pre.H, bw=w/pre.r/pre.W, bh=h/pre.r/pre.H;
+        boxes.push({label:this.labels[bi],score:best,x,y,w:bw,h:bh}); }
+      return this._nms(boxes);
+    }catch(e){ console.warn('bowDetector',e&&e.message); return []; }
+  }
+};
 // Reconocedor de fases (línea base heurística sobre la señal de cercanía mano-cara).
 // Un modelo temporal (Bi-GRU/TCN/Transformer) puede sustituir esta función
 // respetando la misma firma: (sig, {bow,fps}) -> [{phase,from,to}].
@@ -2615,12 +2727,14 @@ function renderVision(){
   <div class="topbar"><button class="back" aria-label="Volver">‹</button>
     <div class="tt"><h2>Visión artificial</h2><p>Arquitectura y capacidades · avanzado</p></div></div>
 
-  <div class="card"><h4>Motor actual</h4>
-    <div class="metrics">
-      <div class="m wide"><div class="mv" style="font-size:16px">MediaPipe Pose (lite)</div><div class="ml">Se conserva como motor por defecto</div></div>
-      <div class="m"><div class="mv">${isNum(VISION.lastFps)?VISION.lastFps.toFixed(0):'–'}</div><div class="ml">FPS de inferencia (último uso)</div></div>
-      <div class="m"><div class="mv">33</div><div class="ml">Keypoints (pose)</div></div>
-    </div></div>
+  <div class="card"><h4>Modelo de pose (precisión)</h4>
+    <div class="metrics" style="margin-bottom:12px">
+      <div class="m"><div class="mv" style="font-size:15px">MediaPipe</div><div class="ml">Motor de pose</div></div>
+      <div class="m"><div class="mv">${isNum(VISION.lastFps)?VISION.lastFps.toFixed(0):'–'}</div><div class="ml">FPS inferencia (último)</div></div>
+    </div>
+    <label class="fld"><span>Modelo (más preciso = más lento)</span><select id="posesel">
+      ${Object.keys(POSE_MODELS).map(k=>`<option value="${k}"${getPoseModel()===k?' selected':''}>${POSE_LABEL[k]}</option>`).join('')}</select></label>
+    <p style="font-size:11.5px;color:var(--muted)">Para mejorar el seguimiento del cuerpo usa <b>Equilibrado</b> o <b>Preciso</b>. Al cambiarlo se recarga el modelo en el próximo análisis. Si tu teléfono va lento, vuelve a <b>Ligero</b>.</p></div>
 
   <div class="card"><h4>Capacidades del dispositivo</h4>
     <table><tbody>
@@ -2639,9 +2753,13 @@ function renderVision(){
     </tbody></table>
     <p style="font-size:11px;color:var(--muted2);margin-top:8px">Sin benchmarks inventados: cada candidato debe medirse en dispositivo (precisión vs FPS) frente al motor actual. Protocolo en docs/VISION.md.</p></div>
 
-  <div class="card"><h4>Detección de componentes del arco</h4>
-    <p class="howto">Los modelos de pose humana no detectan el equipo. Interfaz lista; requiere un detector propio (p. ej. YOLO → ONNX). Estado: <b style="color:var(--muted2)">no cargado</b>.</p>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${BOW_COMPONENTS.map(c=>`<span class="badge">${c}</span>`).join('')}</div></div>
+  <div class="card"><h4>Detección de equipo (motor aparte)</h4>
+    <p class="howto">La pose <b>no</b> ve el equipo. Este es un motor separado (ONNX Runtime Web + YOLO) para <b>arco, cuerda, flecha, visor, clicker, disparador</b>. Pega la URL de un modelo <code>.onnx</code> entrenado para activarlo; sin modelo queda desactivado y la pose sigue igual.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${BOW_CLASSES.map((c,i)=>`<span class="badge" style="color:${BOW_CLASS_COLOR[c]};border-color:${BOW_CLASS_COLOR[c]}">${c}</span>`).join('')}</div>
+    <label class="fld"><span>URL del modelo YOLO (.onnx)</span><input id="bowurl" value="${(bowDetector.getModelUrl()||'').replace(/"/g,'&quot;')}" placeholder="https://…/arqueria-equipo.onnx"></label>
+    <div class="inputs"><button class="btn ghost" id="bowsave">Guardar</button><button class="btn ghost" id="bowtest">Probar carga</button></div>
+    <div id="bowstat" style="font-size:12px;color:var(--muted);margin-top:8px">Estado: ${bowDetector.getModelUrl()?'modelo configurado (se carga al entrenar con cámara)':'<span style="color:var(--muted2)">sin modelo</span>'}</div>
+    <p style="font-size:11px;color:var(--muted2);margin-top:8px">Cómo entrenar y exportar el modelo: docs/VISION.md. Clases esperadas, en orden: ${BOW_CLASSES.join(', ')}.</p></div>
 
   <div class="card"><h4>Reconocimiento de fases (demostración)</h4>
     <p class="howto">Línea base heurística sobre la señal de cercanía mano-cara (interfaz lista para un modelo temporal Bi-GRU/TCN/Transformer). Fases detectadas en una señal de ejemplo:</p>
@@ -2657,6 +2775,14 @@ function renderVision(){
     </ul>
     <p style="font-size:11px;color:var(--muted2);margin-top:4px">Detalles de integración, protocolo de evaluación y licencias: docs/VISION.md.</p></div>`;
   app.querySelector('.back').onclick=()=>go('#inicio');
+  const ps=app.querySelector('#posesel'); if(ps)ps.onchange=()=>{ setPoseModel(ps.value); showToast('Modelo de pose: '+POSE_LABEL[ps.value]+'. Se cargará en el próximo análisis.'); };
+  const bu=app.querySelector('#bowurl'), bs=app.querySelector('#bowstat');
+  const save=app.querySelector('#bowsave'); if(save)save.onclick=()=>{ bowDetector.setModelUrl(bu.value.trim());
+    bs.innerHTML='Estado: '+(bowDetector.getModelUrl()?'modelo configurado (se carga al entrenar con cámara)':'<span style="color:var(--muted2)">sin modelo</span>'); showToast('Guardado.'); };
+  const test=app.querySelector('#bowtest'); if(test)test.onclick=async()=>{ bowDetector.setModelUrl(bu.value.trim());
+    if(!bowDetector.getModelUrl()){bs.textContent='Escribe primero la URL del modelo.';return;}
+    bs.textContent='Cargando modelo…'; try{ await bowDetector.load((m)=>{bs.textContent=m;}); bs.innerHTML='<span style="color:var(--ok)">Modelo cargado correctamente ✓</span>'; }
+    catch(e){ bs.innerHTML='<span style="color:var(--bad)">No se pudo cargar: '+esc(e&&e.message?e.message:e)+'</span>'; } };
 }
 
 /* ============================================================================
