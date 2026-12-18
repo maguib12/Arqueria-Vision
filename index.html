@@ -197,6 +197,35 @@ function b64ToBytes(b64){
   for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
   return u;
 }
+// Timestamp monotónico GLOBAL para detectForVideo: el landmarker es único y recuerda
+// el último timestamp entre usos (cámara -> video). Debe crecer siempre, o MediaPipe
+// lanza "Packet timestamp mismatch". No afecta el análisis (que usa el tiempo real f.t).
+let _mpTime=0;
+function mpTs(sec){ _mpTime=Math.max(_mpTime+1, Math.round((sec||0)*1000)); return _mpTime; }
+
+/* ---- Suavizado temporal One-Euro: reduce el temblor de los puntos en vivo ----
+   Más estable sin introducir mucho retraso. minCutoff bajo = más suave (más lag);
+   beta alto = sigue mejor los movimientos rápidos. Ajustables si hace falta. */
+function makeOneEuro(minCutoff=1.0, beta=0.015, dCutoff=1.0){
+  const st={};
+  const alpha=(cut,dt)=>{const r=2*Math.PI*cut*dt;return r/(r+1);};
+  return (key,val,t)=>{
+    const s=st[key];
+    if(!s){st[key]={x:val,dx:0,t};return val;}
+    let dt=t-s.t; if(!(dt>0)||dt>0.25)dt=1/30;
+    const dx=(val-s.x)/dt;
+    const aD=alpha(dCutoff,dt), dxH=s.dx+aD*(dx-s.dx);
+    const cut=minCutoff+beta*Math.abs(dxH);
+    const a=alpha(cut,dt), xH=s.x+a*(val-s.x);
+    st[key]={x:xH,dx:dxH,t};return xH;
+  };
+}
+let _poseSm=null;
+function resetPoseSmoother(){_poseSm=makeOneEuro();}
+function smoothPose(lm,t){
+  if(!lm)return lm; if(!_poseSm)_poseSm=makeOneEuro();
+  return lm.map((p,i)=>(p&&p.v>=0.2)?{...p,x:_poseSm('x'+i,p.x,t),y:_poseSm('y'+i,p.y,t)}:p);
+}
 
 /* ---- MediaPipe BlazePose: índices de puntos clave (33) ------------------- */
 const P = {nose:0,leftEyeInner:1,leftEye:2,leftEyeOuter:3,rightEyeInner:4,rightEye:5,rightEyeOuter:6,
@@ -324,10 +353,8 @@ async function processMedia(opts){
   const W=video.videoWidth, H=video.videoHeight, aspect=W/H;
   const frames=[];
   const target=opts.targetFps||15;
-  let lastTs=-1;
   const push=(t)=>{
-    const res=lm.detectForVideo(video, Math.max(lastTs+1, Math.round(t*1000)));
-    lastTs=Math.max(lastTs+1, Math.round(t*1000));
+    const res=lm.detectForVideo(video, mpTs(t));
     let one=null;
     if(res && res.landmarks && res.landmarks.length){
       const a=res.landmarks[0], w=(res.worldLandmarks&&res.worldLandmarks[0])||null;
@@ -862,8 +889,8 @@ function drawArchOverlay(canvas, video, lm, aspect){
   let drawLeft=true;
   if(nose&&l&&r)drawLeft=dist([l[0]/W,l[1]/H],[nose[0]/W,nose[1]/H])<dist([r[0]/W,r[1]/H],[nose[0]/W,nose[1]/H]);
   const dP=drawLeft?'l':'r',bP=drawLeft?'r':'l';
-  const Dw=g(P[dP+'wri']),De=g(P[dP+'elb']),Ds=g(P[dP+'sho']),Di=g(P[dP+'index']);
-  const Bw=g(P[bP+'wri']),Be=g(P[bP+'elb']),Bs=g(P[bP+'sho']);
+  const Dw=g(P[dP+'wri']),De=g(P[dP+'elb']),Ds=g(P[dP+'sho']),Di=g(P[dP+'index']),Dt=g(P[dP+'thumb']),Dp=g(P[dP+'pinky']);
+  const Bw=g(P[bP+'wri']),Be=g(P[bP+'elb']),Bs=g(P[bP+'sho']),Bi=g(P[bP+'index']),Bt=g(P[bP+'thumb']),Bp=g(P[bP+'pinky']);
   const le=g(P.leftEye),re=g(P.rightEye),mouth=g(drawLeft?P.mouthL:P.mouthR);
   const R=Math.max(5,W/90), LW=Math.max(3,W/160);
   const seg=(a,b,col)=>{if(!a||!b)return;ctx.strokeStyle=col;ctx.lineWidth=LW;ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();};
@@ -871,10 +898,14 @@ function drawArchOverlay(canvas, video, lm, aspect){
     ctx.beginPath();ctx.arc(p[0],p[1],rr||R,0,7);ctx.fill();ctx.stroke();};
   // NARANJA: brazo de arco
   seg(Bs,Be,'#fb923c');seg(Be,Bw,'#fb923c');dot(Be,'#fb923c');
-  // MAGENTA: empuñadura / muñeca de arco
+  // MAGENTA: empuñadura / muñeca de arco + dedos de la mano del arco
   dot(Bw,'#e879f9',R*1.2);
-  // AZUL: mano de cuerda y codo de cuerda (pull)
-  seg(De,Dw,'#38bdf8');dot(De,'#38bdf8');dot(Dw,'#38bdf8',R*1.2);if(Di)dot(Di,'#38bdf8',R*0.7);
+  if(Bi)dot(Bi,'#f0abfc',R*0.6); if(Bt)dot(Bt,'#f0abfc',R*0.6); if(Bp)dot(Bp,'#f0abfc',R*0.6);
+  if(Bi&&Bt){seg(Bw,Bi,'#f0abfc');seg(Bw,Bt,'#f0abfc');}
+  // AZUL: mano de cuerda, codo de cuerda (pull) + dedos del disparador
+  seg(De,Dw,'#38bdf8');dot(De,'#38bdf8');dot(Dw,'#38bdf8',R*1.2);
+  if(Di)dot(Di,'#7dd3fc',R*0.6); if(Dt)dot(Dt,'#7dd3fc',R*0.6); if(Dp)dot(Dp,'#7dd3fc',R*0.6);
+  if(Di){seg(Dw,Di,'#7dd3fc');} if(Dt)seg(Dw,Dt,'#7dd3fc');
   // ROJO: encare de la cuerda (mano a la cara)
   if(Dw&&mouth){seg(Dw,mouth,'#f87171');dot(mouth,'#f87171',R*0.8);}
   // AMARILLO: ojos + línea de alineación (peep)
@@ -888,7 +919,36 @@ function drawArchOverlay(canvas, video, lm, aspect){
 function getSens(){const v=parseFloat(localStorage.getItem('av_arch_sens'));return isNum(v)?clamp(v,0,1):0.5;}
 function setSens(v){try{localStorage.setItem('av_arch_sens',String(v));}catch(e){}}
 function sensLabel(v){return v<0.34?'Baja':v<0.67?'Media':'Alta';}
-function archKey(bow){return 'av_arch_'+bow;}
+// ---- Perfiles de arqueros ("Mis arqueros"): datos separados por athleteId ----
+function athAll(){try{return JSON.parse(localStorage.getItem('av_athletes'))||[];}catch(e){return [];}}
+function athSaveAll(list){try{localStorage.setItem('av_athletes',JSON.stringify(list));}catch(e){}}
+function athActiveId(){return localStorage.getItem('av_active_athlete')||'';}
+function athSetActive(id){try{localStorage.setItem('av_active_athlete',id);}catch(e){}}
+function athActive(){const id=athActiveId();return athAll().find(a=>a.id===id)||null;}
+function athCreate(name,modality){
+  const id='a'+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36);
+  const list=athAll();
+  list.push({id,name:(name||'Arquero').trim(),modality:modality||'',hand:'',level:'',notes:'',created:Date.now()});
+  athSaveAll(list);athSetActive(id);return id;
+}
+function athUpdate(id,patch){const list=athAll();const a=list.find(x=>x.id===id);if(a){Object.assign(a,patch);athSaveAll(list);}}
+function athDelete(id){
+  athSaveAll(athAll().filter(a=>a.id!==id));
+  for(const bow of ['recurve','compound']){try{localStorage.removeItem('av_arch_'+id+'_'+bow);}catch(e){}}
+  if(athActiveId()===id){const rest=athAll();athSetActive(rest[0]?rest[0].id:'');}
+}
+// Migración segura: datos antiguos globales -> perfil "Mi perfil"
+function migrateProfiles(){
+  try{
+    if(!athAll().length){
+      const old=localStorage.getItem('av_arch_recurve')||localStorage.getItem('av_arch_compound');
+      const id=athCreate('Mi perfil','');
+      if(old){for(const bow of ['recurve','compound']){const o=localStorage.getItem('av_arch_'+bow);
+        if(o&&!localStorage.getItem('av_arch_'+id+'_'+bow))localStorage.setItem('av_arch_'+id+'_'+bow,o);}}
+    }
+  }catch(e){}
+}
+function archKey(bow){const id=athActiveId()||'default';return 'av_arch_'+id+'_'+bow;}
 function archLoad(bow){try{const d=JSON.parse(localStorage.getItem(archKey(bow)));return (d&&d.shots)?d:{shots:[]};}catch(e){return {shots:[]};}}
 function archSave(bow,data){try{localStorage.setItem(archKey(bow),JSON.stringify(data));}catch(e){}}
 function scoreNum(label){return label==='X'?10:label==='M'?0:(+label);}
@@ -958,11 +1018,18 @@ function esc(s){return String(s)}
 function go(hash){location.hash=hash}
 
 function renderHome(){
+  const act=athActive();
   app.innerHTML=`
   <header class="app">
     <div class="logo">${ICONS.target}</div>
     <div class="brand"><h1>ArqueryVision</h1><p>Análisis de técnica por visión artificial</p></div>
   </header>
+
+  <div class="tile" data-go="arqueros" style="margin-bottom:6px;border-color:${act?'var(--line)':'var(--acc)'}">
+    <div class="ti">${PERSON_ICON}</div>
+    <div style="flex:1;min-width:0"><b>${act?act.name:'Crea tu perfil de arquero'}</b>
+    <small>${act?'Arquero activo · toca para cambiar o añadir':'Toca para empezar en «Mis arqueros»'}</small></div>
+  </div>
 
   <div class="section-title">Arquería de competencia</div>
   <div class="cat-grid">
@@ -1089,14 +1156,15 @@ async function runCamera(key){
     const lm=await getLandmarker();
     const aspect=vid.videoWidth/vid.videoHeight;
     camStore={frames:[],aspect,W:vid.videoWidth,H:vid.videoHeight};camVideo=vid;
-    const t0=performance.now();let last=-1;
+    resetPoseSmoother();
+    const t0=performance.now();
     const loop=()=>{
       if(!camStream)return;
       const t=(performance.now()-t0)/1000;
-      const ts=Math.max(last+1,Math.round(t*1000));last=ts;
-      const r=lm.detectForVideo(vid,ts);
+      const r=lm.detectForVideo(vid,mpTs(t));
       let one=null;
       if(r&&r.landmarks&&r.landmarks.length)one=r.landmarks[0].map(p=>({x:p.x,y:p.y,z:p.z,v:p.visibility??1}));
+      if(one)one=smoothPose(one,t);
       camStore.frames.push({t,lm:one});
       drawPose(cv,vid,one,aspect);
       app.querySelector('#hudR').textContent=t.toFixed(1)+'s';
@@ -1160,7 +1228,18 @@ let arch={stream:null,loop:null,bow:null,key:null,video:null,cv:null,aspect:1,
 function bowOf(key){return key==='compound'?'compound':'recurve';}
 
 function renderArchery(key){
-  const A=ANALYSES[key];const bow=bowOf(key);const store=archLoad(bow);
+  const A=ANALYSES[key];const bow=bowOf(key);
+  const act=athActive();
+  if(!act){
+    app.innerHTML=`<div class="topbar"><button class="back" aria-label="Volver">‹</button>
+      <div class="tt"><h2>${A.title}</h2><p>${A.sub}</p></div></div>
+      <div class="card"><h4>Primero elige un arquero</h4>
+      <p class="howto">Crea o selecciona un arquero en «Mis arqueros» para guardar sus tiros por separado.</p>
+      <button class="btn primary" id="toath" style="justify-content:center;margin-top:10px">Ir a Mis arqueros</button></div>`;
+    app.querySelector('.back').onclick=()=>go('#inicio');
+    app.querySelector('#toath').onclick=()=>go('#arqueros');return;
+  }
+  const store=archLoad(bow);
   const accent=A.accent||'';
   const n=store.shots.length;
   const avg=n?mean(store.shots.map(s=>scoreNum(s.score))):NaN;
@@ -1173,7 +1252,7 @@ function renderArchery(key){
   </div>
 
   <div class="card ${accent}">
-    <h4>Tu perfil</h4>
+    <h4>Perfil de ${act.name}</h4>
     <div class="metrics">
       <div class="m"><div class="mv">${n}</div><div class="ml">Tiros registrados</div></div>
       <div class="m"><div class="mv">${isNum(avg)?avg.toFixed(1):'–'}</div><div class="ml">Puntaje medio</div></div>
@@ -1263,7 +1342,9 @@ async function archStartCamera(key){
       app.querySelector('#camctl').classList.add('hidden');app.querySelector('#archstatus').classList.add('hidden');
       app.querySelector('#archlive').classList.add('hidden');};
     Object.assign(arch,{bow,key,video:vid,cv,aspect:vid.videoWidth/vid.videoHeight,
-      buf:[],hold:[],state:'idle',reset:true,await:false,t0:performance.now(),lastTs:-1,sens:getSens()});
+      buf:[],hold:[],state:'idle',reset:true,await:false,t0:performance.now(),lastTs:-1,sens:getSens(),
+      session:Date.now()});
+    resetPoseSmoother();
     arch.loop=requestAnimationFrame(archLoop);
   }catch(e){setLoad(false);showErr('No se pudo abrir la cámara: '+(e&&e.message?e.message:e));}
 }
@@ -1282,11 +1363,11 @@ function archLoop(){
   if(!arch.stream)return;
   const vid=arch.video, lm=_landmarker;
   const t=(performance.now()-arch.t0)/1000;
-  const ts=Math.max(arch.lastTs+1,Math.round(t*1000));arch.lastTs=ts;
   let one=null;
-  try{const r=lm.detectForVideo(vid,ts);
+  try{const r=lm.detectForVideo(vid,mpTs(t));
     if(r&&r.landmarks&&r.landmarks.length)one=r.landmarks[0].map(p=>({x:p.x,y:p.y,z:p.z,v:p.visibility??1}));
   }catch(e){}
+  if(one)one=smoothPose(one,t);
   drawArchOverlay(arch.cv,vid,one,arch.aspect);
   if(one&&!arch.await)archStep({t,lm:one});
   arch.loop=requestAnimationFrame(archLoop);
@@ -1336,16 +1417,16 @@ function archCapture(){
     ${SCORES.map(s=>`<button class="btn ghost scbtn" data-s="${s}" style="padding:12px 0;justify-content:center;font-weight:750">${s}</button>`).join('')}
     </div><div style="font-size:11.5px;color:var(--muted2);margin-top:8px">X = diez central · M = fallo</div></div>`;
   box.querySelectorAll('.scbtn').forEach(b=>b.onclick=()=>{
-    saveShot(arch.bow,feat,b.dataset.s);box.classList.add('hidden');box.innerHTML='';
+    saveShot(arch.bow,feat,b.dataset.s,arch.session);box.classList.add('hidden');box.innerHTML='';
     arch.await=false;arch.reset=true;arch.state='idle';arch.hold=[];
     renderArchResults(arch.bow,arch.key);
     const el=app.querySelector('#archlive');if(el)el.innerHTML='';
   });
   box.scrollIntoView({behavior:'smooth',block:'center'});
 }
-function saveShot(bow,feat,scoreLabel){
+function saveShot(bow,feat,scoreLabel,session){
   const store=archLoad(bow);
-  store.shots.push({f:feat.f,score:scoreLabel,drawLeft:feat.drawLeft,ts:Date.now()});
+  store.shots.push({f:feat.f,score:scoreLabel,drawLeft:feat.drawLeft,ts:Date.now(),session:session||Date.now()});
   archSave(bow,store);
 }
 function stopArch(){
@@ -1382,6 +1463,17 @@ function renderArchResults(bow,key){
       <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px">Según tus ${shots.length} tiros, tus mejores puntajes se asocian con:</p>
       <ul class="fb">${cors.map(c=>`<li><span class="d" style="background:${c.F.color}"></span>
         <span><b>${c.F.label}</b> ${c.r>0?c.F.pos:c.F.neg} <span class="badge">r=${c.r.toFixed(2)}</span></span></li>`).join('')}</ul></div>`;
+  }
+  // Evolución por sesiones (¿mejoría entre entrenamientos?)
+  const ss=sessionStats(shots);
+  if(ss.length>=2){
+    const L=ss[ss.length-1],Pr=ss[ss.length-2];const diff=L.avg-Pr.avg;
+    const tr=diff>0.3?['↑ Mejorando','var(--ok)']:diff<-0.3?['↓ Bajando','var(--bad)']:['→ Estable','var(--acc)'];
+    html+=`<div class="card ${accent}"><h4>Evolución por sesiones</h4>
+      <div style="font-size:13.5px;color:${tr[1]};font-weight:650;margin-bottom:8px">${tr[0]} — última sesión ${L.avg.toFixed(1)} vs anterior ${Pr.avg.toFixed(1)} (${diff>=0?'+':''}${diff.toFixed(1)})</div>
+      <table><thead><tr><th>Sesión</th><th>Tiros</th><th>Media</th><th>Consist.</th></tr></thead><tbody>${
+      ss.slice(-6).map(x=>`<tr><td>${new Date(x.session).toLocaleDateString()}</td><td>${x.n}</td><td>${x.avg.toFixed(1)}</td><td>±${isNum(x.std)?x.std.toFixed(1):'0.0'}</td></tr>`).join('')}</tbody></table>
+      <div style="font-size:11px;color:var(--muted2);margin-top:6px">Consistencia = desviación del puntaje (menor = más repetible). En arquería, disparar siempre igual: la meta es bajar la desviación y subir la media.</div></div>`;
   }
   // Estadísticas + tabla reciente
   html+=`<div class="card ${accent}"><h4>Resumen</h4><div class="metrics">
@@ -1455,25 +1547,91 @@ function renderUploadShots(key,bow,data,shots){
     <button class="btn primary" id="savshots" style="margin-top:6px;justify-content:center">Guardar en mi perfil</button></div>`;
   el.innerHTML=html;
   el.querySelector('#savshots').onclick=()=>{
-    const store=archLoad(bow);let added=0;
+    const store=archLoad(bow);let added=0;const sess=Date.now();
     el.querySelectorAll('.scsel').forEach(sel=>{const i=+sel.dataset.i;const v=sel.value;
-      if(v){store.shots.push({f:shots[i].feat.f,score:v,drawLeft:shots[i].feat.drawLeft,ts:Date.now()});added++;}});
+      if(v){store.shots.push({f:shots[i].feat.f,score:v,drawLeft:shots[i].feat.drawLeft,ts:Date.now(),session:sess});added++;}});
     if(!added){showErr('Selecciona el puntaje de al menos un tiro.');return;}
     archSave(bow,store);app.querySelector('#stage').classList.remove('on');renderArchery(key);
   };
 }
 
+/* ---- Pantalla "Mis arqueros" ---- */
+const PERSON_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.3 3.1-6 7-6s7 2.7 7 6"/></svg>';
+function modalityLabel(m){return m==='recurve'?'Recurvo':m==='compound'?'Compuesto':'—';}
+function athShotCount(id){let n=0;for(const bow of ['recurve','compound']){try{const d=JSON.parse(localStorage.getItem('av_arch_'+id+'_'+bow));if(d&&d.shots)n+=d.shots.length;}catch(e){}}return n;}
+function renderAthletes(){
+  const list=athAll();const act=athActiveId();
+  const inp='width:100%;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:11px;margin-bottom:9px';
+  app.innerHTML=`
+  <div class="topbar">
+    <button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>Mis arqueros</h2><p>Cada arquero guarda sus datos por separado</p></div>
+  </div>
+  <div class="card">
+    <h4>Nuevo arquero</h4>
+    <input id="nname" placeholder="Nombre (ej. Daniela Valderrama)" style="${inp}">
+    <select id="nmod" style="${inp}"><option value="">Modalidad (opcional)</option><option value="recurve">Recurvo</option><option value="compound">Compuesto</option></select>
+    <button class="btn primary" id="ncreate" style="justify-content:center">Crear arquero</button>
+  </div>
+  <div class="card"><h4>Arqueros (${list.length})</h4>
+    ${list.length? list.map(a=>`
+      <div class="tile" data-act="${a.id}" style="margin-bottom:9px;${a.id===act?'border-color:var(--acc)':''}">
+        <div class="ti">${PERSON_ICON}</div>
+        <div style="flex:1;min-width:0">
+          <b>${a.name} ${a.id===act?'<span class="badge" style="border-color:var(--acc);color:var(--acc)">activo</span>':''}</b>
+          <small>${modalityLabel(a.modality)} · ${athShotCount(a.id)} tiros</small>
+        </div>
+        <button class="btn ghost del" data-del="${a.id}" style="padding:8px 12px;flex:0 0 auto">Eliminar</button>
+      </div>`).join('') : '<p class="howto">Aún no hay arqueros. Crea el primero arriba.</p>'}
+  </div>`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+  app.querySelector('#ncreate').onclick=()=>{
+    const name=app.querySelector('#nname').value.trim();
+    if(!name){showErrInline('Escribe un nombre.');return;}
+    athCreate(name, app.querySelector('#nmod').value);renderAthletes();
+  };
+  app.querySelectorAll('[data-act]').forEach(e=>e.onclick=(ev)=>{
+    if(ev.target.closest('[data-del]'))return;
+    athSetActive(e.dataset.act);go('#inicio');
+  });
+  app.querySelectorAll('[data-del]').forEach(e=>e.onclick=()=>{
+    if(delConfirm(e.dataset.del)){athDelete(e.dataset.del);renderAthletes();}
+  });
+}
+let _delArmed=null;
+function delConfirm(id){ // dos toques: el primero arma, el segundo borra (sin diálogo nativo)
+  if(_delArmed===id){_delArmed=null;return true;}
+  _delArmed=id;const b=app.querySelector(`[data-del="${id}"]`);
+  if(b){b.textContent='¿Seguro?';b.style.borderColor='var(--bad)';b.style.color='var(--bad)';
+    setTimeout(()=>{if(_delArmed===id){_delArmed=null;b.textContent='Eliminar';b.style.borderColor='';b.style.color='';}},3000);}
+  return false;
+}
+function showErrInline(m){const e=app.querySelector('#err');if(e){e.textContent=m;e.classList.remove('hidden');}else alert&&0;}
+
+// Evolución por sesiones (para renderArchResults)
+function sessionStats(shots){
+  const by={};for(const s of shots){const k=s.session||0;(by[k]=by[k]||[]).push(scoreNum(s.score));}
+  return Object.keys(by).map(k=>({session:+k,n:by[k].length,avg:mean(by[k]),std:std(by[k])}))
+    .sort((a,b)=>a.session-b.session);
+}
+
 /* ---- router ---- */
 function route(){
   stopCamera();stopArch();
+  migrateProfiles();
   const h=location.hash.replace('#','')||'inicio';
-  if(h==='inicio'||!ANALYSES[h])renderHome();
+  if(h==='inicio')renderHome();
+  else if(h==='arqueros')renderAthletes();
   else if(h==='recurve'||h==='compound')renderArchery(h);
-  else renderAnalysis(h);
+  else if(ANALYSES[h])renderAnalysis(h);
+  else renderHome();
   window.scrollTo(0,0);
 }
 window.addEventListener('hashchange',route);
+migrateProfiles();
 route();
+// Service Worker (PWA): carga fiable del modelo + offline. Falla en silencio donde no aplica.
+if('serviceWorker' in navigator){ try{ navigator.serviceWorker.register('sw.js').catch(()=>{}); }catch(e){} }
 </script>
 </body>
 </html>
