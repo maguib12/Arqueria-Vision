@@ -933,7 +933,7 @@ function drawArchOverlay(canvas, video, lm, aspect){
    meta (keyPath k). Sin dependencias externas => funciona sin conexión.
 ============================================================================ */
 function uid(){return 'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
-const DB_NAME='arqueriavision', DB_VER=1;
+const DB_NAME='arqueriavision', DB_VER=2;
 function idbOpen(){
   return new Promise((res,rej)=>{
     if(!('indexedDB' in self)||!self.indexedDB){rej(new Error('sin IndexedDB'));return;}
@@ -942,6 +942,8 @@ function idbOpen(){
       if(!db.objectStoreNames.contains('athletes'))db.createObjectStore('athletes',{keyPath:'id'});
       if(!db.objectStoreNames.contains('archery'))db.createObjectStore('archery',{keyPath:'key'});
       if(!db.objectStoreNames.contains('meta'))db.createObjectStore('meta',{keyPath:'k'});
+      if(!db.objectStoreNames.contains('recostate'))db.createObjectStore('recostate',{keyPath:'key'});
+      if(!db.objectStoreNames.contains('goals'))db.createObjectStore('goals',{keyPath:'id'});
     };
     r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error);
   });
@@ -959,7 +961,7 @@ function readLegacyLS(){ // lee los datos de la versión anterior (no los borra)
 
 const AV={
   db:null, idb:true, ready:false,
-  athletes:[], activeId:null, sens:0.5, archery:{},
+  athletes:[], activeId:null, sens:0.5, archery:{}, recostate:{}, goals:[],
   async init(){
     try{ this.db=await idbOpen(); }
     catch(e){ this.idb=false; this._loadFallback(); this.ready=true; return; }
@@ -969,6 +971,8 @@ const AV={
       this.athletes=await idbAll(this.db,'athletes');
       const arr=await idbAll(this.db,'archery'); this.archery={};
       for(const a of arr) this.archery[a.key]={shots:a.shots||[]};
+      const rs=await idbAll(this.db,'recostate'); this.recostate={}; for(const r of rs)this.recostate[r.key]=r;
+      this.goals=await idbAll(this.db,'goals');
       const m=await idbGet(this.db,'meta','app')||{};
       this.activeId=m.activeId||null; this.sens=isNum(m.sens)?m.sens:0.5;
       if(this.activeId && !this.athletes.some(a=>a.id===this.activeId)) this.activeId=null;
@@ -1000,10 +1004,18 @@ const AV={
   async removeAthlete(id){ this.athletes=this.athletes.filter(a=>a.id!==id);
     for(const b of ['recurve','compound']){ const k=id+'__'+b; delete this.archery[k];
       if(this.db)try{await idbDel(this.db,'archery',k);}catch(e){} }
+    for(const g of this.goals.filter(g=>g.athleteId===id)){ if(this.db)try{await idbDel(this.db,'goals',g.id);}catch(e){} }
+    this.goals=this.goals.filter(g=>g.athleteId!==id);
+    for(const k of Object.keys(this.recostate)){ if(this.recostate[k].athleteId===id){ delete this.recostate[k]; if(this.db)try{await idbDel(this.db,'recostate',k);}catch(e){} } }
     if(this.db)try{await idbDel(this.db,'athletes',id);}catch(e){}
     if(this.activeId===id){ this.activeId=(this.athletes.filter(a=>!a.archived)[0]||{}).id||null; await this._saveMeta(); } },
   async setActive(id){ this.activeId=id||null; await this._saveMeta(); },
   async persistArch(key){ if(!this.db)return; try{ await idbPut(this.db,'archery',{key,shots:(this.archery[key]||{shots:[]}).shots}); }catch(e){console.error(e);} },
+  async putRecoState(o){ o.ts=Date.now(); this.recostate[o.key]=o; if(this.db)try{await idbPut(this.db,'recostate',o);}catch(e){console.error(e);} },
+  async clearRecoState(key){ delete this.recostate[key]; if(this.db)try{await idbDel(this.db,'recostate',key);}catch(e){} },
+  async putGoal(g){ g.updated=Date.now(); if(!g.created)g.created=g.updated; const i=this.goals.findIndex(x=>x.id===g.id);
+    if(i>=0)this.goals[i]=g; else this.goals.push(g); if(this.db)try{await idbPut(this.db,'goals',g);}catch(e){console.error(e);} },
+  async removeGoal(id){ this.goals=this.goals.filter(g=>g.id!==id); if(this.db)try{await idbDel(this.db,'goals',id);}catch(e){} },
 };
 
 // ---- Perfil técnico del arquero activo (antes por tipo de arco) ----
@@ -1099,6 +1111,10 @@ function renderHome(){
     <span class="chev">›</span>
   </div>
   <div class="tiles" style="margin-top:10px">
+    <div class="tile" data-go="recos">
+      <div class="ti">${ICONS.target}</div>
+      <div><b>Recomendaciones</b><small>Qué trabajar y objetivos</small></div>
+    </div>
     <div class="tile" data-go="historial">
       <div class="ti">${ICONS.target}</div>
       <div><b>Historial</b><small>Sesiones, evolución e informes</small></div>
@@ -1330,6 +1346,7 @@ function renderArchery(key){
     </div>
     <div style="font-size:12px;color:var(--muted);margin-top:10px">La app aprende tu forma de disparar: registra cada tiro con su puntaje y compara el último contra tu media para mostrarte qué cambió.</div>
     <div class="inputs" style="margin-top:12px">
+      <button class="btn ghost" id="vreco">Recomendaciones</button>
       <button class="btn ghost" id="vhist">Ver historial</button>
       ${n?`<button class="btn ghost" id="reset">Reiniciar perfil</button>`:''}
     </div>
@@ -1383,6 +1400,7 @@ function renderArchery(key){
   app.querySelector('.back').onclick=()=>{stopArch();go('#inicio');};
   const who=app.querySelector('.who');if(who)who.onclick=()=>{stopArch();go('#arqueros');};
   const vhist=app.querySelector('#vhist');if(vhist)vhist.onclick=()=>{stopArch();go('#historial');};
+  const vreco=app.querySelector('#vreco');if(vreco)vreco.onclick=()=>{stopArch();go('#recos');};
   const reset=app.querySelector('#reset');
   if(reset)reset.onclick=()=>{if(confirmReset()){archSave(bow,{shots:[]});renderArchery(key);}};
   const file=app.querySelector('#file');
@@ -1901,6 +1919,169 @@ function renderCompare(id,aId,bId){
 }
 
 /* ============================================================================
+   RECOMENDACIONES AUTOMÁTICAS + OBJETIVOS (Fase 10)
+   Cada recomendación explica: qué se detectó, en qué fase, qué medición lo
+   respalda, comparación con el propio patrón (y con referencias profesionales,
+   pendiente), confianza, aspecto a trabajar y evolución. 1–2 por arquero.
+   No produce recomendaciones si no hay datos/calidad suficientes.
+============================================================================ */
+const PHASE_OF={ bow_elbow:'Brazo de arco', bow_height:'Brazo de arco', grip_angle:'Empuñadura',
+  draw_back:'Apertura / expansión', draw_height:'Apertura / expansión', draw_elbow:'Apertura / expansión',
+  anchor:'Anclaje / encare', peep_eye:'Anclaje / encare', head_tilt:'Anclaje / encare',
+  shoulder_tilt:'Postura / alineación' };
+const DRILL_OF={
+  bow_elbow:'Trabaja la rotación y estabilidad del codo del brazo de arco (banda y hombro).',
+  bow_height:'Busca una altura del brazo de arco repetible desde el encaro.',
+  grip_angle:'Relaja la empuñadura con la muñeca neutra; no agarres el arco.',
+  draw_back:'Completa la apertura hasta el anclaje con expansión continua.',
+  draw_height:'Mantén la línea de tracción a la misma altura en cada tiro.',
+  draw_elbow:'Alinea el codo de cuerda con la flecha (uso de espalda).',
+  anchor:'Refuerza un punto de anclaje fijo y comprobable en la cara.',
+  peep_eye:'Cuida la alineación ojo–mira/peep antes de soltar.',
+  head_tilt:'Mantén la cabeza erguida y en la misma posición cada vez.',
+  shoulder_tilt:'Nivela los hombros y estabiliza la postura base.' };
+
+function fmtFeat(v,F){ return (F.unit==='cm'?(v*SW_CM):v).toFixed(F.unit==='°'?0:1)+F.unit; }
+function featureTrend(shots,k){
+  const sh=shots.filter(s=>s.f&&isNum(s.f[k]));
+  if(sh.length<6) return 'Aún pocos datos para evaluar la evolución.';
+  const third=Math.max(2,Math.floor(sh.length/3));
+  const early=mean(sh.slice(0,third).map(s=>s.f[k])), late=mean(sh.slice(-third).map(s=>s.f[k]));
+  const sdv=std(sh.map(s=>s.f[k]))||1e-9, dz=(late-early)/sdv;
+  if(Math.abs(dz)<0.3) return 'Estable entre tus primeros y últimos tiros.';
+  return 'Ha cambiado '+(Math.abs(dz)<0.8?'ligeramente':'notablemente')+' entre tus primeros y últimos tiros.';
+}
+function buildRecommendations(id){
+  const shots=allShots(id).filter(s=>s.f);
+  const valid=shots.filter(s=>{let c=0;for(const F of ARCH_FEATS)if(isNum(s.f[F.k]))c++;return c>=5;});
+  if(valid.length<8) return {ok:false, reason:'need-data', have:valid.length, need:8};
+  const good=weightedRef(valid), habit=meanRef(valid);
+  const corMap=Object.fromEntries(archCorrelations(valid).map(c=>[c.F.k,c.r]));
+  const cands=[];
+  for(const F of ARCH_FEATS){
+    const vals=valid.map(s=>s.f[F.k]); const sd=std(vals), m=mean(vals);
+    if(!isNum(sd)||!isNum(m)) continue;
+    const r=corMap[F.k], rAbs=isNum(r)?Math.abs(r):0;
+    const cv=sd/(F.unit==='°'?(Math.abs(m)||1):(Math.abs(m)||0.1));
+    const drift=(isNum(good[F.k])&&isNum(habit[F.k])&&sd>1e-9)?(habit[F.k]-good[F.k])/sd:0;
+    const priority=rAbs*2+Math.abs(drift)+Math.min(cv,2)*0.5;
+    cands.push({F,sd,m,r,drift,cv,priority,good:good[F.k],habit:habit[F.k]});
+  }
+  cands.sort((a,b)=>b.priority-a.priority);
+  const picks=cands.filter(c=>c.priority>0.5).slice(0,2);
+  return {ok:true, nShots:valid.length, recos:picks.map(c=>makeReco(id,c,valid.length,valid))};
+}
+function makeReco(id,c,n,valid){
+  const F=c.F, unit=F.unit, rAbs=isNum(c.r)?Math.abs(c.r):0;
+  let detected, dir='';
+  if(rAbs>=0.4){ dir=c.r>0?F.pos:F.neg;
+    detected=`En tus tiros, ${F.label.toLowerCase()} «${dir}» se asocia con mejor puntaje.`; }
+  else if(Math.abs(c.drift)>=0.5){ dir=c.drift>0?F.neg:F.pos;
+    detected=`Tu ${F.label.toLowerCase()} habitual se aleja del de tus mejores tiros.`; }
+  else { detected=`Tu ${F.label.toLowerCase()} varía entre tiros (poca consistencia).`; }
+  const nConf=clamp((n-8)/22,0,1);
+  const sigConf=clamp(rAbs*0.8+Math.min(Math.abs(c.drift),2)/2*0.5+0.2,0,1);
+  const conf=Math.round(clamp(0.35+0.4*nConf+0.45*sigConf,0,1)*100);
+  const driftMag=(isNum(c.good)&&isNum(c.habit))?Math.abs((unit==='cm'?SW_CM:1)*(c.habit-c.good)):NaN;
+  return {
+    key:id+'::'+F.k, athleteId:id, feature:F.k, label:F.label, color:F.color,
+    phase:PHASE_OF[F.k]||'—',
+    detected,
+    measure:`Variabilidad ± ${(unit==='cm'?c.sd*SW_CM:c.sd).toFixed(unit==='°'?0:1)}${unit}`+(isNum(c.r)?` · r con puntaje = ${c.r.toFixed(2)}`:''),
+    vsOwn:(isNum(c.good)&&isNum(c.habit))?`Mejores tiros: ${fmtFeat(c.good,F)} · habitual: ${fmtFeat(c.habit,F)} (dif. ${driftMag.toFixed(unit==='°'?0:1)}${unit}).`:'Sin referencia suficiente.',
+    vsPro:'Pendiente: biblioteca de arqueros profesionales (próxima fase).',
+    confidence:conf, confLabel:conf>=70?'Alta':conf>=45?'Media':'Baja',
+    work:(dir?`Objetivo: ${dir}. `:'')+(DRILL_OF[F.k]||'Trabaja la consistencia de este gesto.'),
+    evolution:featureTrend(valid,F.k)
+  };
+}
+
+let _recoDraft=null; // key en edición
+function renderRecos(){
+  const a=activeAthlete();
+  if(!a){ app.innerHTML=`<div class="topbar"><button class="back">‹</button><div class="tt"><h2>Recomendaciones</h2><p>Sin arquero</p></div></div>
+    <div class="card"><h4>Elige un arquero</h4><button class="btn primary" id="toarq" style="justify-content:center;margin-top:10px">Ir a «Mis arqueros»</button></div>`;
+    app.querySelector('.back').onclick=()=>go('#inicio'); app.querySelector('#toarq').onclick=()=>go('#arqueros'); return; }
+  const res=buildRecommendations(a.id);
+  const confColor=(l)=>l==='Alta'?'var(--ok)':l==='Media'?'var(--warn)':'var(--bad)';
+  let cards='';
+  if(!res.ok){
+    cards=`<div class="card"><h4>Aún no hay recomendaciones</h4>
+      <p class="howto">Para dar recomendaciones fiables hacen falta al menos ${res.need} tiros con buena detección. Llevas <b>${res.have}</b>. Registra más tiros (con buena calidad de cámara) y vuelve.</p></div>`;
+  } else {
+    const visibles=res.recos.filter(r=>{const st=AV.recostate[r.key];return !(st&&st.status==='discarded');});
+    if(!visibles.length){
+      cards=`<div class="card"><h4>Sin recomendaciones activas</h4>
+        <p class="howto">Descartaste las recomendaciones actuales. Se recalculan con cada nuevo tiro que registres.</p></div>`;
+    }
+    for(const r of visibles){
+      const st=AV.recostate[r.key]||{};
+      const accepted=st.status==='accepted', edited=st.status==='edited';
+      const detText=edited&&st.text?st.text:r.detected;
+      if(_recoDraft===r.key){
+        cards+=`<div class="card"><h4 style="color:${r.color}">${r.label} <span class="badge">${r.phase}</span></h4>
+          <textarea id="rdraft" rows="3" style="width:100%;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:11px;padding:11px;font-family:inherit;font-size:14px">${esc(detText)}</textarea>
+          <div class="inputs" style="margin-top:10px">
+            <button class="btn primary" data-save="${r.key}" style="justify-content:center">Guardar</button>
+            <button class="btn ghost" data-cancel="1">Cancelar</button></div></div>`;
+        continue;
+      }
+      cards+=`<div class="card">
+        <h4 style="color:${r.color}">${r.label} <span class="badge">${r.phase}</span>${accepted?' <span class="badge" style="color:var(--ok);border-color:var(--ok)">aceptada</span>':''}${edited?' <span class="badge">editada</span>':''}</h4>
+        <ul class="fb" style="margin-bottom:12px">
+          <li><span class="d info"></span><span><b>Qué se detectó:</b> ${esc(detText)}</span></li>
+          <li><span class="d info"></span><span><b>Medición:</b> ${r.measure}</span></li>
+          <li><span class="d info"></span><span><b>Vs tu patrón:</b> ${r.vsOwn}</span></li>
+          <li><span class="d info"></span><span><b>Vs profesionales:</b> <span style="color:var(--muted2)">${r.vsPro}</span></span></li>
+          <li><span class="d" style="background:${confColor(r.confLabel)}"></span><span><b>Confianza:</b> ${r.confLabel} (${r.confidence}%)</span></li>
+          <li><span class="d warn"></span><span><b>A trabajar:</b> ${esc(r.work)}</span></li>
+          <li><span class="d info"></span><span><b>Evolución:</b> ${esc(r.evolution)}</span></li>
+        </ul>
+        <div class="inputs">
+          ${accepted?'':`<button class="mini" data-acc="${r.key}" style="border-color:var(--ok);color:var(--ok)">Aceptar</button>`}
+          <button class="mini" data-edit="${r.key}">Editar</button>
+          <button class="mini" data-disc="${r.key}" style="color:var(--bad)">Descartar</button>
+          <button class="mini" data-goal="${r.key}">→ Objetivo</button>
+        </div></div>`;
+    }
+  }
+  // Objetivos
+  const goals=AV.goals.filter(g=>g.athleteId===a.id).sort((x,y)=>(x.done===y.done?(y.created||0)-(x.created||0):(x.done?1:-1)));
+  const goalsHtml=`<div class="section-title">Objetivos de ${esc(a.name)}</div>
+    <div class="card"><div class="inputs" style="margin-bottom:${goals.length?'12px':'0'}">
+      <input id="gtext" placeholder="Nuevo objetivo…" style="flex:1;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:11px;padding:11px">
+      <button class="btn ghost" id="gadd" style="flex:0 0 auto">Añadir</button></div>
+      ${goals.length?`<ul class="fb">${goals.map(g=>`<li style="${g.done?'opacity:.6':''}">
+        <input type="checkbox" class="gchk" data-id="${g.id}" ${g.done?'checked':''} style="margin-top:3px;accent-color:var(--acc)">
+        <span style="flex:1;${g.done?'text-decoration:line-through':''}">${esc(g.text)}</span>
+        <button class="mini gdel" data-id="${g.id}" style="color:var(--bad)">✕</button></li>`).join('')}</ul>`:''}
+    </div>`;
+  app.innerHTML=`
+  <div class="topbar"><button class="back" aria-label="Volver">‹</button>
+    <div class="tt"><h2>Recomendaciones · ${esc(a.name)}</h2><p>${BOW_LABEL[a.bow]||''}</p></div>
+    <span class="pill who" data-go="arqueros">${esc(a.name)}</span></div>
+  ${res.ok?`<p class="note" style="margin-top:0">Prioridad: 1–2 aspectos por arquero. Las recomendaciones indican <b>asociaciones</b> con tu puntaje, no causas; úsalas como guía.</p>`:''}
+  ${cards}
+  ${goalsHtml}`;
+  app.querySelector('.back').onclick=()=>go('#inicio');
+  const who=app.querySelector('.who');if(who)who.onclick=()=>go('#arqueros');
+  const byRecoKey=(k)=>res.ok&&res.recos.find(r=>r.key===k);
+  app.querySelectorAll('[data-acc]').forEach(b=>b.onclick=async()=>{const r=byRecoKey(b.dataset.acc);await AV.putRecoState({key:b.dataset.acc,athleteId:a.id,status:'accepted',label:r&&r.label});renderRecos();});
+  app.querySelectorAll('[data-disc]').forEach(b=>b.onclick=async()=>{await AV.putRecoState({key:b.dataset.disc,athleteId:a.id,status:'discarded'});renderRecos();});
+  app.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{_recoDraft=b.dataset.edit;renderRecos();});
+  app.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>{_recoDraft=null;renderRecos();});
+  app.querySelectorAll('[data-save]').forEach(b=>b.onclick=async()=>{const t=app.querySelector('#rdraft').value.trim();
+    await AV.putRecoState({key:b.dataset.save,athleteId:a.id,status:'edited',text:t});_recoDraft=null;renderRecos();});
+  app.querySelectorAll('[data-goal]').forEach(b=>b.onclick=async()=>{const r=byRecoKey(b.dataset.goal);if(!r)return;
+    await AV.putGoal({id:uid(),athleteId:a.id,text:r.label+': '+r.work,feature:r.feature,done:false,created:Date.now()});renderRecos();});
+  const gadd=app.querySelector('#gadd'),gtext=app.querySelector('#gtext');
+  if(gadd)gadd.onclick=async()=>{const t=gtext.value.trim();if(!t)return;await AV.putGoal({id:uid(),athleteId:a.id,text:t,done:false,created:Date.now()});renderRecos();};
+  if(gtext)gtext.onkeydown=(e)=>{if(e.key==='Enter')gadd.click();};
+  app.querySelectorAll('.gchk').forEach(c=>c.onchange=async()=>{const g=AV.goals.find(x=>x.id===c.dataset.id);if(g){g.done=c.checked;g.doneTs=c.checked?Date.now():null;await AV.putGoal(g);}renderRecos();});
+  app.querySelectorAll('.gdel').forEach(b=>b.onclick=async()=>{await AV.removeGoal(b.dataset.id);renderRecos();});
+}
+
+/* ============================================================================
    PWA — instalación, Service Worker y avisos de actualización
 ============================================================================ */
 let deferredInstall=null;
@@ -1936,6 +2117,7 @@ function route(){
   const h=location.hash.replace('#','')||'inicio';
   if(h==='arqueros')renderArqueros();
   else if(h==='historial')renderHistorial();
+  else if(h==='recos')renderRecos();
   else if(h==='recurve'||h==='compound')renderArchery(h);
   else if(h==='inicio'||!ANALYSES[h])renderHome();
   else renderAnalysis(h);

@@ -71,6 +71,36 @@ Verificado con Chromium headless (Playwright) sirviendo por HTTP local — 21/21
 - La generación del PDF depende del diálogo de impresión del navegador/dispositivo
   (la vista del informe sí se genera); el CSV sí se probó de extremo a extremo.
 
+## Entregable 3 — Recomendaciones automáticas + objetivos
+
+**Fases cubiertas:** 10 (recomendaciones) y la entidad de objetivos (TrainingGoals).
+
+### Cambios
+- `index.html` — motor de recomendaciones, pantalla `#recomendaciones` y objetivos.
+- IndexedDB subió a versión 2 (nuevos stores `recostate` y `goals`; los datos
+  existentes se conservan).
+
+### Qué quedó operativo (probado — 12/12 checks)
+- **Motor de recomendaciones** por arquero a partir de sus tiros: prioriza
+  **1–2 aspectos**. Cada recomendación explica: qué se detectó, en qué **fase**
+  (diferenciada por gesto), qué **medición** lo respalda (variabilidad y
+  correlación r con el puntaje), comparación con el **propio patrón** (mejores
+  tiros vs habitual), comparación con **referencias profesionales**
+  (marcada *pendiente* hasta la Fase 8), **confianza** (alta/media/baja según
+  nº de tiros y fuerza de la señal), **aspecto a trabajar** y **evolución**
+  (primeros vs últimos tiros). Lenguaje de «asociación», no de causa.
+- **Guardrail**: si hay menos de 8 tiros con buena detección, no produce
+  recomendaciones y lo indica.
+- **Gestión del entrenador**: aceptar, editar o descartar cada recomendación
+  (se persiste la decisión), y convertir una recomendación en objetivo.
+- **Objetivos (TrainingGoals)** por arquero: añadir, marcar como cumplido y
+  eliminar; se guardan en IndexedDB.
+- Accesos: tarjeta «Recomendaciones» en inicio y botón en la pantalla de arquería.
+
+### Nota
+- La comparación con profesionales queda como campo visible marcado pendiente;
+  se activará con la biblioteca profesional (Fase 8).
+
 ## Pendiente (próximas fases)
 - Fase 5–6: detección de componentes del arco (YOLO), modelos de pose adicionales
   y reconocimiento temporal de fases.
