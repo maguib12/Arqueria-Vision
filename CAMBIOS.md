@@ -129,10 +129,28 @@ Verificado con Chromium headless (Playwright) sirviendo por HTTP local — 21/21
 - Editar, exportar y eliminar referencias (con confirmación).
 - Acceso: tarjeta «Profesionales» en la pantalla de inicio.
 
+## Entregable 5 — Diferenciación por modalidad (recurvo vs compuesto)
+
+**Fases cubiertas:** 11 (ponderaciones y fases distintas por modalidad).
+
+### Cambios
+- `index.html` — pesos y fases por modalidad en el motor de recomendaciones.
+
+### Qué quedó operativo (probado — 5/5 checks)
+- **No hay una «técnica ideal» única**: cada modalidad pondera distinto las
+  características.
+  - *Recurvo*: prioriza apertura/expansión, anclaje y uso de espalda.
+  - *Compuesto*: prioriza la estabilidad de apuntado (consistencia), el anclaje
+    y el visor/peep.
+- **Fases nombradas por modalidad** en cada recomendación (p. ej. «Apertura /
+  expansión» en recurvo vs «Apuntado / visor» en compuesto).
+- La pantalla de recomendaciones muestra el **énfasis** de la modalidad activa.
+- Comprobado: con la **misma** técnica, el arquero recurvo y el compuesto
+  reciben la recomendación prioritaria **distinta**.
+
 ## Pendiente (próximas fases)
 - Fase 5–6: detección de componentes del arco (YOLO), modelos de pose adicionales
   y reconocimiento temporal de fases.
-- Fase 11: ponderaciones por modalidad (recurvo vs compuesto) en el análisis.
 - Perfil de aprendizaje ampliado (DTW, tendencias entre sesiones).
 - Nota: el nombre visible de marca se mantuvo como «ArqueryVision» para no alterar
   la identidad; si quieres «Arquería Visión» en el manifest/encabezado es un

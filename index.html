@@ -1934,10 +1934,31 @@ function renderCompare(id,aId,bId){
    pendiente), confianza, aspecto a trabajar y evolución. 1–2 por arquero.
    No produce recomendaciones si no hay datos/calidad suficientes.
 ============================================================================ */
-const PHASE_OF={ bow_elbow:'Brazo de arco', bow_height:'Brazo de arco', grip_angle:'Empuñadura',
-  draw_back:'Apertura / expansión', draw_height:'Apertura / expansión', draw_elbow:'Apertura / expansión',
-  anchor:'Anclaje / encare', peep_eye:'Anclaje / encare', head_tilt:'Anclaje / encare',
-  shoulder_tilt:'Postura / alineación' };
+// Fases por modalidad (Fase 11): recurvo y compuesto no comparten "técnica ideal".
+function phaseOf(k,bow){
+  const common={ bow_elbow:'Brazo de arco', bow_height:'Brazo de arco', grip_angle:'Empuñadura', shoulder_tilt:'Postura / alineación' };
+  if(common[k])return common[k];
+  if(bow==='compound') return ({ draw_back:'Llegada al anclaje', draw_height:'Llegada al anclaje', draw_elbow:'Llegada al anclaje',
+    anchor:'Anclaje', peep_eye:'Apuntado / visor', head_tilt:'Apuntado' })[k]||'—';
+  return ({ draw_back:'Apertura / expansión', draw_height:'Apertura / expansión', draw_elbow:'Expansión (espalda)',
+    anchor:'Anclaje', peep_eye:'Encare / alineación', head_tilt:'Encare' })[k]||'—';
+}
+// Ponderaciones por modalidad: qué pesa más en cada arco.
+const BOW_WEIGHTS={
+  recurve:{ bow_elbow:1.2, bow_height:1.0, grip_angle:0.9, draw_back:1.3, draw_height:1.0, anchor:1.3, peep_eye:0.8, head_tilt:1.0, draw_elbow:1.3, shoulder_tilt:1.2 },
+  compound:{ bow_elbow:1.0, bow_height:1.1, grip_angle:1.2, draw_back:1.0, draw_height:1.0, anchor:1.3, peep_eye:1.3, head_tilt:1.1, draw_elbow:0.9, shoulder_tilt:1.0 }
+};
+// El compuesto valora más la estabilidad/consistencia del apuntado.
+const CV_WEIGHT={ recurve:0.5, compound:0.9 };
+const BOW_FOCUS={
+  recurve:'En recurvo se prioriza la apertura/expansión, el anclaje y el uso de espalda.',
+  compound:'En compuesto se prioriza la estabilidad de apuntado, el anclaje y el visor/peep.'
+};
+function modalityOf(athlete,valid){
+  if(athlete&&(athlete.bow==='recurve'||athlete.bow==='compound'))return athlete.bow;
+  const cnt={recurve:0,compound:0}; (valid||[]).forEach(s=>{if(cnt[s.bow]!=null)cnt[s.bow]++;});
+  return cnt.compound>cnt.recurve?'compound':'recurve';
+}
 const DRILL_OF={
   bow_elbow:'Trabaja la rotación y estabilidad del codo del brazo de arco (banda y hombro).',
   bow_height:'Busca una altura del brazo de arco repetible desde el encaro.',
@@ -1977,6 +1998,8 @@ function buildRecommendations(id){
   const shots=allShots(id).filter(s=>s.f);
   const valid=shots.filter(s=>{let c=0;for(const F of ARCH_FEATS)if(isNum(s.f[F.k]))c++;return c>=5;});
   if(valid.length<8) return {ok:false, reason:'need-data', have:valid.length, need:8};
+  const mb=modalityOf(athleteById(id),valid);
+  const W=BOW_WEIGHTS[mb]||{}, cvW=CV_WEIGHT[mb]||0.5;
   const good=weightedRef(valid), habit=meanRef(valid);
   const corMap=Object.fromEntries(archCorrelations(valid).map(c=>[c.F.k,c.r]));
   const cands=[];
@@ -1986,14 +2009,15 @@ function buildRecommendations(id){
     const r=corMap[F.k], rAbs=isNum(r)?Math.abs(r):0;
     const cv=sd/(F.unit==='°'?(Math.abs(m)||1):(Math.abs(m)||0.1));
     const drift=(isNum(good[F.k])&&isNum(habit[F.k])&&sd>1e-9)?(habit[F.k]-good[F.k])/sd:0;
-    const priority=rAbs*2+Math.abs(drift)+Math.min(cv,2)*0.5;
+    const w=W[F.k]||1;
+    const priority=(rAbs*2+Math.abs(drift)+Math.min(cv,2)*cvW)*w;
     cands.push({F,sd,m,r,drift,cv,priority,good:good[F.k],habit:habit[F.k]});
   }
   cands.sort((a,b)=>b.priority-a.priority);
   const picks=cands.filter(c=>c.priority>0.5).slice(0,2);
-  return {ok:true, nShots:valid.length, recos:picks.map(c=>makeReco(id,c,valid.length,valid))};
+  return {ok:true, nShots:valid.length, modality:mb, recos:picks.map(c=>makeReco(id,c,valid.length,valid,mb))};
 }
-function makeReco(id,c,n,valid){
+function makeReco(id,c,n,valid,mb){
   const F=c.F, unit=F.unit, rAbs=isNum(c.r)?Math.abs(c.r):0;
   let detected, dir='';
   if(rAbs>=0.4){ dir=c.r>0?F.pos:F.neg;
@@ -2007,7 +2031,7 @@ function makeReco(id,c,n,valid){
   const driftMag=(isNum(c.good)&&isNum(c.habit))?Math.abs((unit==='cm'?SW_CM:1)*(c.habit-c.good)):NaN;
   return {
     key:id+'::'+F.k, athleteId:id, feature:F.k, label:F.label, color:F.color,
-    phase:PHASE_OF[F.k]||'—',
+    phase:phaseOf(F.k,mb)||'—',
     detected,
     measure:`Variabilidad ± ${(unit==='cm'?c.sd*SW_CM:c.sd).toFixed(unit==='°'?0:1)}${unit}`+(isNum(c.r)?` · r con puntaje = ${c.r.toFixed(2)}`:''),
     vsOwn:(isNum(c.good)&&isNum(c.habit))?`Mejores tiros: ${fmtFeat(c.good,F)} · habitual: ${fmtFeat(c.habit,F)} (dif. ${driftMag.toFixed(unit==='°'?0:1)}${unit}).`:'Sin referencia suficiente.',
@@ -2082,7 +2106,7 @@ function renderRecos(){
   <div class="topbar"><button class="back" aria-label="Volver">‹</button>
     <div class="tt"><h2>Recomendaciones · ${esc(a.name)}</h2><p>${BOW_LABEL[a.bow]||''}</p></div>
     <span class="pill who" data-go="arqueros">${esc(a.name)}</span></div>
-  ${res.ok?`<p class="note" style="margin-top:0">Prioridad: 1–2 aspectos por arquero. Las recomendaciones indican <b>asociaciones</b> con tu puntaje, no causas; úsalas como guía.</p>`:''}
+  ${res.ok?`<p class="note" style="margin-top:0">Prioridad: 1–2 aspectos por arquero. ${BOW_FOCUS[res.modality]||''} Las recomendaciones indican <b>asociaciones</b> con tu puntaje, no causas; úsalas como guía.</p>`:''}
   ${cards}
   ${goalsHtml}`;
   app.querySelector('.back').onclick=()=>go('#inicio');
